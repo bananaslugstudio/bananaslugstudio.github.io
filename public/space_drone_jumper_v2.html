@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Space Drone Jumper v2</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      margin: 0;
+      background: #04060e;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 12px;
+    }
+    .top-bar {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+    .badge {
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      color: #38bdf8;
+      font-weight: 600;
+    }
+    .bar-actions {
+      display: flex;
+      gap: 6px;
+    }
+    button.mini-btn {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button.mini-btn:hover {
+      background: #334155;
+      border-color: #475569;
+    }
+    button.mini-btn.danger:hover {
+      background: #7f1d1d;
+      border-color: #ef4444;
+      color: #fecaca;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      max-width: 440px;
+      height: auto;
+      border: 2px solid #1e293b;
+      border-radius: 14px;
+      box-shadow: 0 10px 35px rgba(2, 132, 199, 0.22);
+      background: #050814;
+      cursor: pointer;
+    }
+    .touch-controls {
+      width: 100%;
+      max-width: 440px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .touch-btn {
+      background: #0f172a;
+      border: 1px solid #334155;
+      color: #e2e8f0;
+      border-radius: 10px;
+      padding: 12px 0;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .touch-btn:active {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #fff;
+    }
+    .hint {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #94a3b8;
+      text-align: center;
+      max-width: 440px;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <div class="badge" id="saveStatus">Auto-Save: Ready</div>
+    <div class="bar-actions">
+      <button class="mini-btn" id="btnMute">Sound: ON</button>
+      <button class="mini-btn" id="btnMenuTop">Main Menu</button>
+      <button class="mini-btn danger" id="btnResetSave">Reset Save</button>
+    </div>
+  </div>
+
+  <canvas id="game" width="440" height="580"></canvas>
+
+  <div class="touch-controls">
+    <button class="touch-btn" id="tLeft">LEFT</button>
+    <button class="touch-btn" id="tUp">THRUST</button>
+    <button class="touch-btn" id="tDown">DOWN</button>
+    <button class="touch-btn" id="tRight">RIGHT</button>
+  </div>
+
+  <div class="hint">
+    <b>Menu:</b> Click buttons or press <b>Left/Right</b> (Switch Drone), <b>1 / 2 / 3</b> (Drone-Specific Upgrades), <b>Space</b> (Launch) &bull;
+    <b>Play:</b> <b>Arrow Keys</b> or touch buttons (3 Lives &bull; 50% Low Gravity)
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const saveStatusEl = document.getElementById("saveStatus");
+    const btnMute = document.getElementById("btnMute");
+    const btnMenuTop = document.getElementById("btnMenuTop");
+    const btnResetSave = document.getElementById("btnResetSave");
+
+    const SAVE_KEY = "space_drone_jumper_v2_per_ship";
+
+    // Each drone has a unique passive power-up AND its own 3 tailored upgrades!
+    const ships = [
+      {
+        id: "scout",
+        name: "Tiny Scout Drone",
+        primary: "#38bdf8",
+        accent: "#e0f2fe",
+        glow: "#0284c7",
+        style: "drone",
+        powerTitle: "Passive: Star Magnet & +1 Extra Life",
+        powerDesc: "Pulls nearby stars & starts with 4 lives",
+        upgrades: [
+          { key: "magnet", label: "Tractor Magnet Range", baseCost: 30, stepCost: 15 },
+          { key: "jump", label: "Gyro Lift Thrusters", baseCost: 30, stepCost: 15 },
+          { key: "star", label: "Star Value Multiplier", baseCost: 35, stepCost: 15 }
+        ]
+      },
+      {
+        id: "crimson",
+        name: "Crimson Interceptor",
+        primary: "#f43f5e",
+        accent: "#ffe4e6",
+        glow: "#e11d48",
+        style: "dart",
+        powerTitle: "Passive: Plasma Blaster (Auto-Fires)",
+        powerDesc: "Shoots lasers upward to vaporize asteroids",
+        upgrades: [
+          { key: "fireRate", label: "Plasma Rapid-Fire", baseCost: 35, stepCost: 15 },
+          { key: "speed", label: "Afterburner Agility", baseCost: 30, stepCost: 15 },
+          { key: "bounty", label: "Asteroid Kill Bounty", baseCost: 35, stepCost: 15 }
+        ]
+      },
+      {
+        id: "golden",
+        name: "Golden Starfighter",
+        primary: "#facc15",
+        accent: "#fef9c3",
+        glow: "#ca8a04",
+        style: "wing",
+        powerTitle: "Passive: 2x Gold Harvest & Score Boost",
+        powerDesc: "Earns double points from stars & jumps",
+        upgrades: [
+          { key: "greed", label: "Golden Greed Multiplier", baseCost: 35, stepCost: 20 },
+          { key: "jump", label: "Solar Wing Boost", baseCost: 30, stepCost: 15 },
+          { key: "shieldRecharge", label: "Aegis Shield Recharge", baseCost: 40, stepCost: 20 }
+        ]
+      },
+      {
+        id: "stealth",
+        name: "Neon Stealth Wing",
+        primary: "#c084fc",
+        accent: "#f3e8ff",
+        glow: "#9333ea",
+        style: "stealth",
+        powerTitle: "Passive: Chrono-Slow & Phase Dash",
+        powerDesc: "Slows falling hazards & phases cleanly",
+        upgrades: [
+          { key: "chrono", label: "Chrono Field Slowdown", baseCost: 35, stepCost: 15 },
+          { key: "speed", label: "Warp Strafe Speed", baseCost: 30, stepCost: 15 },
+          { key: "phaseDuration", label: "Phase Cloak Duration", baseCost: 35, stepCost: 15 }
+        ]
+      }
+    ];
+
+    function createDefaultShipLevels() {
+      return {
+        scout: { magnet: 1, jump: 1, star: 1 },
+        crimson: { fireRate: 1, speed: 1, bounty: 1 },
+        golden: { greed: 1, jump: 1, shieldRecharge: 1 },
+        stealth: { chrono: 1, speed: 1, phaseDuration: 1 }
+      };
+    }
+
+    // Persistent State (per-ship upgrade levels!)
+    let state = {
+      highScore: 0,
+      bankPoints: 0,
+      shipIndex: 0,
+      shipLevels: createDefaultShipLevels()
+    };
+
+    function loadSave() {
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state.highScore = parsed.highScore || 0;
+          state.bankPoints = parsed.bankPoints || 0;
+          state.shipIndex = parsed.shipIndex || 0;
+          if (parsed.shipLevels) {
+            const def = createDefaultShipLevels();
+            for (const id of Object.keys(def)) {
+              state.shipLevels[id] = { ...def[id], ...(parsed.shipLevels[id] || {}) };
+            }
+          }
+          saveStatusEl.textContent = "Save Loaded";
+        }
+      } catch (e) {
+        saveStatusEl.textContent = "Save Unavailable";
+      }
+    }
+
+    function writeSave(label = "Progress Saved!") {
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+        saveStatusEl.textContent = label;
+        setTimeout(() => {
+          saveStatusEl.textContent = "Auto-Save: ON";
+        }, 1800);
+      } catch (e) {
+        saveStatusEl.textContent = "Save Blocked";
+      }
+    }
+
+    loadSave();
+
+    // Runtime Game State
+    let gameState = "MENU"; // MENU, PLAY, GAMEOVER
+    let score = 0;
+    let lives = 3;
+    let maxLives = 3;
+    let invulnTimer = 0;
+    let muted = false;
+
+    // Ship-specific runtime timers/entities
+    let lasers = [];
+    let fireCooldown = 0;
+    let goldenShieldActive = false;
+    let goldenShieldTimer = 0;
+
+    const player = { x: 220, y: 280, vy: 0 };
+
+    const bgStars = Array.from({ length: 75 }, () => ({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      r: Math.random() * 1.8 + 0.4,
+      s: Math.random() * 0.55 + 0.2
+    }));
+
+    let platforms = [];
+    let collectibleStar = { x: 220, y: -20, r: 11 };
+    let asteroids = [];
+    let particles = [];
+    const keys = {};
+
+    let uiButtons = [];
+
+    // Web Audio Synthesizer
+    let audioCtx = null;
+    function playTone(freq, type, duration, vol = 0.07) {
+      if (muted) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {}
+    }
+
+    btnMute.addEventListener("click", () => {
+      muted = !muted;
+      btnMute.textContent = muted ? "Sound: OFF" : "Sound: ON";
+    });
+
+    btnMenuTop.addEventListener("click", () => {
+      if (gameState === "PLAY") {
+        if (score > state.highScore) state.highScore = score;
+        state.bankPoints += score;
+        writeSave("Points Banked!");
+      }
+      gameState = "MENU";
+    });
+
+    btnResetSave.addEventListener("click", () => {
+      state = {
+        highScore: 0,
+        bankPoints: 0,
+        shipIndex: 0,
+        shipLevels: createDefaultShipLevels()
+      };
+      writeSave("Save Reset!");
+    });
+
+    function getCurrentShip() {
+      return ships[state.shipIndex];
+    }
+
+    function getCurrentLevels() {
+      const ship = getCurrentShip();
+      return state.shipLevels[ship.id];
+    }
+
+    function getUpgradeCost(ship, upgIndex) {
+      const upg = ship.upgrades[upgIndex];
+      const lv = state.shipLevels[ship.id][upg.key] || 1;
+      return upg.baseCost + (lv - 1) * upg.stepCost;
+    }
+
+    function buyUpgrade(upgIndex) {
+      const ship = getCurrentShip();
+      const upg = ship.upgrades[upgIndex];
+      if (!upg) return;
+      const cost = getUpgradeCost(ship, upgIndex);
+      if (state.bankPoints < cost) {
+        playTone(160, "sawtooth", 0.14);
+        return;
+      }
+      state.bankPoints -= cost;
+      state.shipLevels[ship.id][upg.key] += 1;
+      writeSave(`${ship.name} Upgraded!`);
+      playTone(680, "triangle", 0.16);
+    }
+
+    function startNewRun() {
+      const ship = getCurrentShip();
+      const lvs = getCurrentLevels();
+
+      player.x = canvas.width / 2;
+      player.y = 260;
+      player.vy = 0;
+      score = 0;
+
+      // Scout Drone passive: +1 extra starting life (4 lives total)
+      maxLives = ship.id === "scout" ? 4 : 3;
+      lives = maxLives;
+
+      // Stealth Wing passive: longer starting & respawn phase cloak
+      invulnTimer = ship.id === "stealth" ? 110 + (lvs.phaseDuration - 1) * 25 : 75;
+
+      lasers = [];
+      fireCooldown = 25;
+
+      // Golden Starfighter starts with an Aegis energy shield ready
+      goldenShieldActive = ship.id === "golden";
+      goldenShieldTimer = 0;
+
+      particles = [];
+
+      platforms = [
+        { x: 80, y: 100, w: 90, h: 14, vx: 0 },
+        { x: 220, y: 320, w: 90, h: 14, vx: 0 },
+        { x: 330, y: 450, w: 90, h: 14, vx: 1.7 },
+        { x: 110, y: 210, w: 90, h: 14, vx: 0 },
+        { x: 330, y: 210, w: 90, h: 14, vx: -1.4 }
+      ];
+
+      collectibleStar = { x: 60 + Math.random() * (canvas.width - 120), y: -25, r: 11 };
+      asteroids = [
+        { x: 95, y: -110, r: 14, vy: 2.3, rot: 0 },
+        { x: 340, y: -330, r: 16, vy: 2.8, rot: 1 }
+      ];
+
+      gameState = "PLAY";
+      playTone(520, "triangle", 0.14);
+    }
+
+    function triggerJump() {
+      const ship = getCurrentShip();
+      const lvs = getCurrentLevels();
+      const jumpBonus = lvs.jump ? (lvs.jump - 1) * 0.65 : 0;
+      const jumpPower = -7.2 - jumpBonus;
+      player.vy = jumpPower;
+
+      // Golden Starfighter passive: bonus score on jumps at higher Greed levels
+      const jumpPts = ship.id === "golden" && lvs.greed >= 2 ? 2 : 1;
+      score += jumpPts;
+
+      playTone(320 + jumpBonus * 35, "sine", 0.09);
+      for (let i = 0; i < 6; i++) {
+        particles.push({
+          x: player.x + (Math.random() - 0.5) * 14,
+          y: player.y + 12,
+          vy: 2.5 + Math.random() * 2.5,
+          life: 16,
+          color: ship.primary
+        });
+      }
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+        e.preventDefault();
+      }
+      const firstPress = !keys[e.code];
+      keys[e.code] = true;
+
+      if (gameState === "MENU" && firstPress) {
+        if (e.code === "ArrowRight") {
+          state.shipIndex = (state.shipIndex + 1) % ships.length;
+          writeSave("Drone Selected");
+          playTone(440, "sine", 0.08);
+        } else if (e.code === "ArrowLeft") {
+          state.shipIndex = (state.shipIndex - 1 + ships.length) % ships.length;
+          writeSave("Drone Selected");
+          playTone(440, "sine", 0.08);
+        } else if (e.code === "Digit1") {
+          buyUpgrade(0);
+        } else if (e.code === "Digit2") {
+          buyUpgrade(1);
+        } else if (e.code === "Digit3") {
+          buyUpgrade(2);
+        } else if (e.code === "Space") {
+          startNewRun();
+        }
+      } else if (gameState === "PLAY" && firstPress) {
+        if (e.code === "ArrowUp") {
+          triggerJump();
+        }
+      } else if (gameState === "GAMEOVER" && firstPress) {
+        if (e.code === "Space") {
+          startNewRun();
+        } else if (e.code === "KeyM") {
+          gameState = "MENU";
+        }
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      keys[e.code] = false;
+    });
+
+    function bindHoldButton(id, code, onPress) {
+      const el = document.getElementById(id);
+      const down = (e) => {
+        e.preventDefault();
+        if (!keys[code] && onPress) onPress();
+        keys[code] = true;
+      };
+      const up = (e) => {
+        e.preventDefault();
+        keys[code] = false;
+      };
+      el.addEventListener("mousedown", down);
+      el.addEventListener("mouseup", up);
+      el.addEventListener("mouseleave", up);
+      el.addEventListener("touchstart", down, { passive: false });
+      el.addEventListener("touchend", up, { passive: false });
+    }
+
+    bindHoldButton("tLeft", "ArrowLeft");
+    bindHoldButton("tRight", "ArrowRight");
+    bindHoldButton("tDown", "ArrowDown");
+    bindHoldButton("tUp", "ArrowUp", () => {
+      if (gameState === "PLAY") triggerJump();
+    });
+
+    canvas.addEventListener("click", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      const mx = (e.clientX - rect.left) * scaleX;
+      const my = (e.clientY - rect.top) * scaleY;
+
+      for (const b of uiButtons) {
+        if (mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h) {
+          b.action();
+          break;
+        }
+      }
+    });
+
+    function drawShip(x, y, scale, ship, alpha = 1) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+      ctx.globalAlpha = alpha;
+      ctx.shadowColor = ship.glow;
+      ctx.shadowBlur = 14;
+
+      if (ship.style === "drone") {
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillRect(-20, -4, 40, 4);
+        ctx.fillStyle = ship.accent;
+        const bw = 14 + Math.sin(Date.now() * 0.04) * 3;
+        ctx.fillRect(-18 - bw / 2, -8, bw, 2.5);
+        ctx.fillRect(18 - bw / 2, -8, bw, 2.5);
+        ctx.fillStyle = ship.primary;
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 13, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = ship.accent;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 7, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (ship.style === "dart") {
+        ctx.fillStyle = ship.primary;
+        ctx.beginPath();
+        ctx.moveTo(0, -16);
+        ctx.lineTo(17, 12);
+        ctx.lineTo(0, 7);
+        ctx.lineTo(-17, 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = ship.accent;
+        ctx.beginPath();
+        ctx.arc(0, -1, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (ship.style === "wing") {
+        ctx.fillStyle = ship.primary;
+        ctx.beginPath();
+        ctx.moveTo(0, -15);
+        ctx.lineTo(20, 9);
+        ctx.lineTo(7, 13);
+        ctx.lineTo(0, 5);
+        ctx.lineTo(-7, 13);
+        ctx.lineTo(-20, 9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = ship.accent;
+        ctx.beginPath();
+        ctx.arc(0, -2, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = ship.primary;
+        ctx.beginPath();
+        ctx.moveTo(0, -16);
+        ctx.lineTo(19, 10);
+        ctx.lineTo(0, 14);
+        ctx.lineTo(-19, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = ship.accent;
+        ctx.beginPath();
+        ctx.moveTo(0, -7);
+        ctx.lineTo(5, 5);
+        ctx.lineTo(0, 3);
+        ctx.lineTo(-5, 5);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    function drawHeart(x, y, filled) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = filled ? "#f43f5e" : "#1e293b";
+      ctx.strokeStyle = filled ? "#fda4af" : "#475569";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 6);
+      ctx.bezierCurveTo(-10, -2, -10, -10, 0, -4);
+      ctx.bezierCurveTo(10, -10, 10, -2, 0, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawBackground() {
+      ctx.fillStyle = "#050814";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const grad = ctx.createRadialGradient(355, 115, 8, 355, 115, 48);
+      grad.addColorStop(0, "#3b82f6");
+      grad.addColorStop(1, "#1e1b4b");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(355, 115, 42, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(355, 115);
+      ctx.rotate(-0.32);
+      ctx.strokeStyle = "rgba(147, 197, 253, 0.45)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 68, 13, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = "#ffffff";
+      for (const s of bgStars) {
+        s.y += s.s;
+        if (s.y > canvas.height) {
+          s.y = 0;
+          s.x = Math.random() * canvas.width;
+        }
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function loseLife(fromHazard = false) {
+      if (invulnTimer > 0) return;
+      const ship = getCurrentShip();
+      const lvs = getCurrentLevels();
+
+      // Golden Starfighter passive: Aegis Shield absorbs asteroid hits!
+      if (fromHazard && ship.id === "golden" && goldenShieldActive) {
+        goldenShieldActive = false;
+        goldenShieldTimer = Math.max(240, 600 - (lvs.shieldRecharge - 1) * 90);
+        invulnTimer = 50;
+        playTone(620, "sine", 0.22);
+        return;
+      }
+
+      lives -= 1;
+      playTone(170, "sawtooth", 0.25);
+
+      if (lives <= 0) {
+        if (score > state.highScore) state.highScore = score;
+        state.bankPoints += score;
+        writeSave("Run Saved!");
+        gameState = "GAMEOVER";
+      } else {
+        player.x = canvas.width / 2;
+        player.y = 260;
+        player.vy = -3.5;
+        invulnTimer = ship.id === "stealth" ? 115 + (lvs.phaseDuration - 1) * 25 : 85;
+      }
+    }
+
+    function updateAndDrawPlay() {
+      uiButtons = [];
+      const ship = getCurrentShip();
+      const lvs = getCurrentLevels();
+
+      // Horizontal speed (Crimson & Stealth have speed upgrades; Stealth also gets natural agility)
+      const speedBonus = lvs.speed ? (lvs.speed - 1) * 1.15 : 0;
+      const baseSpd = ship.id === "stealth" ? 7.0 : 6.2;
+      const moveSpeed = baseSpd + speedBonus;
+
+      if (keys["ArrowUp"]) {
+        const jumpBonus = lvs.jump ? (lvs.jump - 1) * 0.55 : 0;
+        player.vy = Math.min(player.vy, -6.5 - jumpBonus);
+      }
+      if (keys["ArrowDown"]) player.y += moveSpeed;
+      if (keys["ArrowLeft"]) player.x -= moveSpeed;
+      if (keys["ArrowRight"]) player.x += moveSpeed;
+
+      if (player.x < 16) player.x = 16;
+      if (player.x > canvas.width - 16) player.x = canvas.width - 16;
+
+      // 50% Slower Gravity (0.35 instead of 0.70)
+      player.vy += 0.35;
+      if (player.vy > 7.5) player.vy = 7.5;
+      player.y += player.vy;
+
+      if (invulnTimer > 0) invulnTimer--;
+
+      // Golden Starfighter shield recharge timer
+      if (ship.id === "golden" && !goldenShieldActive) {
+        goldenShieldTimer--;
+        if (goldenShieldTimer <= 0) {
+          goldenShieldActive = true;
+          playTone(740, "sine", 0.14);
+        }
+      }
+
+      // Crimson Interceptor passive: Auto-firing Plasma Blaster
+      if (ship.id === "crimson") {
+        fireCooldown--;
+        if (fireCooldown <= 0) {
+          lasers.push({ x: player.x, y: player.y - 16, vy: -9.5 });
+          fireCooldown = Math.max(18, 52 - (lvs.fireRate - 1) * 8);
+          playTone(780, "square", 0.05, 0.03);
+        }
+      }
+
+      // Update & Draw Lasers
+      for (let i = lasers.length - 1; i >= 0; i--) {
+        const l = lasers[i];
+        l.y += l.vy;
+        ctx.fillStyle = "#fb7185";
+        ctx.fillRect(l.x - 2, l.y - 8, 4, 14);
+        if (l.y < -20) lasers.splice(i, 1);
+      }
+
+      // Stealth Wing passive: Chrono-Slow reduces falling speed of hazards & platforms
+      const chronoFactor = ship.id === "stealth" ? Math.max(0.55, 0.85 - (lvs.chrono - 1) * 0.07) : 1.0;
+
+      let platSpeed = 1.9 * chronoFactor;
+      if (score >= 50) platSpeed = 3.6 * chronoFactor;
+      else if (score >= 20) platSpeed = 2.7 * chronoFactor;
+
+      for (const p of platforms) {
+        p.y += platSpeed;
+        p.x += p.vx * chronoFactor;
+        if (p.x < 55 || p.x > canvas.width - 55) p.vx *= -1;
+
+        if (p.y > canvas.height + 10) {
+          p.y = -10;
+          p.x = 60 + Math.random() * (canvas.width - 120);
+        }
+
+        if (
+          player.x + 14 > p.x - p.w / 2 &&
+          player.x - 14 < p.x + p.w / 2 &&
+          player.y + 12 >= p.y - p.h / 2 &&
+          player.y - 12 < p.y &&
+          player.vy > 0
+        ) {
+          player.y = p.y - p.h / 2 - 12;
+          player.vy = 0;
+        }
+
+        ctx.fillStyle = "#1e293b";
+        ctx.strokeStyle = p.vx !== 0 ? "#22d3ee" : "#38bdf8";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(p.x - p.w / 2, p.y - p.h / 2, p.w, p.h, 6);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      // Bonus Star + Scout Drone Tractor Magnet passive
+      collectibleStar.y += 2.2 * chronoFactor;
+      if (ship.id === "scout") {
+        const magnetRange = 95 + (lvs.magnet - 1) * 35;
+        const dist = Math.hypot(player.x - collectibleStar.x, player.y - collectibleStar.y);
+        if (dist < magnetRange && dist > 1) {
+          collectibleStar.x += ((player.x - collectibleStar.x) / dist) * 3.8;
+          collectibleStar.y += ((player.y - collectibleStar.y) / dist) * 3.8;
+        }
+      }
+
+      if (collectibleStar.y > canvas.height + 15) {
+        collectibleStar.y = -15;
+        collectibleStar.x = 40 + Math.random() * (canvas.width - 80);
+      }
+
+      if (Math.hypot(player.x - collectibleStar.x, player.y - collectibleStar.y) < 25) {
+        let starGain = 5;
+        if (ship.id === "scout") starGain = 5 * lvs.star;
+        if (ship.id === "golden") starGain = 10 * lvs.greed; // Golden passive: 2x base star points!
+        score += starGain;
+        playTone(880, "sine", 0.14);
+        collectibleStar.y = -20;
+        collectibleStar.x = 40 + Math.random() * (canvas.width - 80);
+      }
+
+      // Draw Star
+      ctx.save();
+      ctx.translate(collectibleStar.x, collectibleStar.y);
+      ctx.rotate(Date.now() * 0.003);
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? 12 : 5;
+        const a = (i * Math.PI) / 5;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // Asteroids
+      for (const a of asteroids) {
+        a.y += a.vy * chronoFactor;
+        a.rot += 0.03 * chronoFactor;
+        if (a.y > canvas.height + 24) {
+          a.y = -35;
+          a.x = 35 + Math.random() * (canvas.width - 70);
+        }
+
+        // Check Laser Hits (Crimson Interceptor)
+        for (let li = lasers.length - 1; li >= 0; li--) {
+          const l = lasers[li];
+          if (Math.hypot(l.x - a.x, l.y - a.y) < a.r + 6) {
+            lasers.splice(li, 1);
+            score += 3 + (lvs.bounty - 1) * 3;
+            playTone(260, "triangle", 0.12);
+            for (let p = 0; p < 8; p++) {
+              particles.push({
+                x: a.x,
+                y: a.y,
+                vy: (Math.random() - 0.5) * 4,
+                life: 14,
+                color: "#fb7185"
+              });
+            }
+            a.y = -45;
+            a.x = 35 + Math.random() * (canvas.width - 70);
+            break;
+          }
+        }
+
+        ctx.save();
+        ctx.translate(a.x, a.y);
+        ctx.rotate(a.rot);
+        ctx.fillStyle = "#64748b";
+        ctx.strokeStyle = "#94a3b8";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, a.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#475569";
+        ctx.beginPath();
+        ctx.arc(-4, -3, 3.5, 0, Math.PI * 2);
+        ctx.arc(5, 4, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        if (Math.hypot(player.x - a.x, player.y - a.y) < a.r + 11) {
+          a.y = -40;
+          a.x = 35 + Math.random() * (canvas.width - 70);
+          loseLife(true);
+        }
+      }
+
+      // Thruster Particles
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.y += pt.vy;
+        pt.life--;
+        ctx.fillStyle = pt.color || "#38bdf8";
+        ctx.globalAlpha = Math.max(0, pt.life / 16);
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        if (pt.life <= 0) particles.splice(i, 1);
+      }
+
+      // Draw Player + Golden Aegis Shield Bubble
+      const blinkAlpha = invulnTimer > 0 && Math.floor(invulnTimer / 5) % 2 === 0 ? 0.35 : 1;
+      drawShip(player.x, player.y, 1, ship, blinkAlpha);
+
+      if (ship.id === "golden" && goldenShieldActive) {
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, 22, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      // Top/Bottom Boundary Check
+      if (player.y >= canvas.height - 6 || player.y <= 6) {
+        loseLife(false);
+      }
+
+      // HUD
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 16px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText("Score: " + score, 16, 28);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillText("Best: " + state.highScore, 16, 48);
+      ctx.fillStyle = "#facc15";
+      ctx.fillText("Bank: " + state.bankPoints + " pts", 16, 68);
+
+      // Active Ship Badge
+      ctx.fillStyle = ship.primary;
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillText(ship.name.toUpperCase(), 16, 86);
+
+      // Hearts (Top Right)
+      for (let i = 0; i < maxLives; i++) {
+        const startX = canvas.width - 28 - (maxLives - 1) * 26;
+        drawHeart(startX + i * 26, 24, i < lives);
+      }
+    }
+
+    function drawButton(x, y, w, h, label, bg, border, action) {
+      uiButtons.push({ x, y, w, h, action });
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(label, x + w / 2, y + h / 2 + 5);
+    }
+
+    function drawMenu() {
+      uiButtons = [];
+      const ship = getCurrentShip();
+      const lvs = getCurrentLevels();
+
+      ctx.textAlign = "center";
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 25px sans-serif";
+      ctx.fillText("SPACE DRONE JUMPER", canvas.width / 2, 42);
+
+      ctx.fillStyle = "#facc15";
+      ctx.font = "bold 15px sans-serif";
+      ctx.fillText(`Banked Points: ${state.bankPoints}   |   Best: ${state.highScore}`, canvas.width / 2, 70);
+
+      // Ship Preview
+      drawShip(canvas.width / 2, 134, 2.1, ship);
+
+      ctx.fillStyle = ship.primary;
+      ctx.font = "bold 17px sans-serif";
+      ctx.fillText(ship.name, canvas.width / 2, 188);
+
+      // Unique Drone Power-Up Banner
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText(ship.powerTitle, canvas.width / 2, 208);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "11px sans-serif";
+      ctx.fillText(ship.powerDesc, canvas.width / 2, 224);
+
+      // Prev / Next Ship Buttons
+      drawButton(38, 120, 54, 36, "<", "#1e293b", ship.primary, () => {
+        state.shipIndex = (state.shipIndex - 1 + ships.length) % ships.length;
+        writeSave("Drone Selected");
+        playTone(440, "sine", 0.08);
+      });
+      drawButton(canvas.width - 92, 120, 54, 36, ">", "#1e293b", ship.primary, () => {
+        state.shipIndex = (state.shipIndex + 1) % ships.length;
+        writeSave("Drone Selected");
+        playTone(440, "sine", 0.08);
+      });
+
+      // Per-Ship Upgrade Shop Header
+      ctx.fillStyle = "#22d3ee";
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillText(`${ship.name.toUpperCase()} UPGRADES (SHIP-SPECIFIC)`, canvas.width / 2, 256);
+
+      for (let i = 0; i < ship.upgrades.length; i++) {
+        const upg = ship.upgrades[i];
+        const lv = lvs[upg.key] || 1;
+        const cost = getUpgradeCost(ship, i);
+        const canAfford = state.bankPoints >= cost;
+        const upgBg = canAfford ? "#0f172a" : "#090d16";
+        const upgBorder = canAfford ? ship.primary : "#334155";
+        const yPos = 270 + i * 48;
+
+        drawButton(
+          32,
+          yPos,
+          canvas.width - 64,
+          40,
+          `[${i + 1}] ${upg.label} (Lv ${lv}) — ${cost} pts`,
+          upgBg,
+          upgBorder,
+          () => buyUpgrade(i)
+        );
+      }
+
+      // Launch Button
+      drawButton(56, 442, canvas.width - 112, 52, "LAUNCH MISSION (SPACE)", "#15803d", "#4ade80", () => startNewRun());
+
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "11px sans-serif";
+      ctx.fillText("Each drone keeps its own upgrades  •  50% Low Gravity  •  Auto-Saved", canvas.width / 2, 524);
+    }
+
+    function drawGameOver() {
+      uiButtons = [];
+      ctx.textAlign = "center";
+
+      ctx.fillStyle = "#f43f5e";
+      ctx.font = "bold 34px sans-serif";
+      ctx.fillText("GAME OVER", canvas.width / 2, 155);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 18px sans-serif";
+      ctx.fillText(`Run Score: ${score}   |   High Score: ${state.highScore}`, canvas.width / 2, 210);
+
+      ctx.fillStyle = "#facc15";
+      ctx.font = "bold 17px sans-serif";
+      ctx.fillText(`Saved Bank Balance: ${state.bankPoints} pts`, canvas.width / 2, 245);
+
+      drawButton(65, 300, canvas.width - 130, 48, "PLAY AGAIN (SPACE)", "#15803d", "#4ade80", () => startNewRun());
+      drawButton(65, 365, canvas.width - 130, 48, "MAIN MENU & DRONE SHOP (M)", "#0369a1", "#38bdf8", () => {
+        gameState = "MENU";
+      });
+    }
+
+    function loop() {
+      drawBackground();
+      if (gameState === "MENU") drawMenu();
+      else if (gameState === "PLAY") updateAndDrawPlay();
+      else if (gameState === "GAMEOVER") drawGameOver();
+      requestAnimationFrame(loop);
+    }
+
+    loop();
+  </script>
+</body>
+</html>

@@ -1,0 +1,742 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Space Drone Jumper</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  body {
+    background: #050814;
+    color: #e2e8f0;
+    font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 12px;
+  }
+  .game-wrapper {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    max-width: 440px;
+    width: 100%;
+  }
+  .top-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    width: 400px;
+    max-width: 100%;
+  }
+  h1 {
+    font-size: 16px;
+    letter-spacing: 1px;
+    color: #38bdf8;
+    text-transform: uppercase;
+  }
+  .btn-small {
+    background: #1e293b;
+    color: #f8fafc;
+    border: 1px solid #334155;
+    padding: 5px 10px;
+    border-radius: 6px;
+    font-size: 12px;
+    cursor: pointer;
+  }
+  .btn-small:hover { background: #334155; }
+  canvas {
+    background: #02040a;
+    border: 2px solid #1e293b;
+    border-radius: 10px;
+    box-shadow: 0 0 25px rgba(56, 189, 248, 0.2);
+    width: 400px;
+    height: 400px;
+    max-width: 100%;
+    display: block;
+  }
+  .touch-controls {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 8px;
+    width: 400px;
+    max-width: 100%;
+  }
+  .ctrl-btn {
+    background: #0f172a;
+    border: 1px solid #334155;
+    color: #38bdf8;
+    font-weight: bold;
+    font-size: 14px;
+    padding: 10px 0;
+    border-radius: 8px;
+    cursor: pointer;
+    touch-action: manipulation;
+  }
+  .ctrl-btn:active { background: #1e293b; transform: scale(0.97); }
+  .hint {
+    font-size: 12px;
+    color: #94a3b8;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<div class="game-wrapper">
+  <div class="top-bar">
+    <h1>Space Drone Jumper</h1>
+    <div>
+      <button class="btn-small" id="menuBtn">Main Menu</button>
+      <button class="btn-small" id="muteBtn">Sound: ON</button>
+    </div>
+  </div>
+  <canvas id="gameCanvas" width="400" height="400"></canvas>
+  <div class="touch-controls">
+    <button class="ctrl-btn" id="btnLeft">LEFT</button>
+    <button class="ctrl-btn" id="btnUp">THRUST (UP)</button>
+    <button class="ctrl-btn" id="btnDown">DOWN</button>
+    <button class="ctrl-btn" id="btnRight">RIGHT</button>
+  </div>
+  <div class="hint">Arrow keys or buttons to fly • Click canvas buttons in Menu &amp; Shop</div>
+</div>
+
+<script>
+const canvas = document.getElementById("gameCanvas");
+const ctx = canvas.getContext("2d");
+
+// Audio Engine
+let audioCtx = null;
+let muted = false;
+function playTone(freq, type, duration, vol = 0.08) {
+  if (muted) return;
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+    gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+    osc.connect(gain);
+    gain.connect(audioCtx.destination);
+    osc.start();
+    osc.stop(audioCtx.currentTime + duration);
+  } catch (e) {}
+}
+
+document.getElementById("muteBtn").onclick = () => {
+  muted = !muted;
+  document.getElementById("muteBtn").textContent = muted ? "Sound: OFF" : "Sound: ON";
+};
+
+// Game State
+let gameState = "MENU"; // MENU, PLAY, GAMEOVER
+let score = 0;
+let highScore = 0;
+let bankPoints = 0;
+
+// Upgrades (20 pts per level)
+const UPGRADE_COST = 20;
+let jumpLevel = 1;
+let speedLevel = 1;
+let starLevel = 1;
+
+// Spaceships
+const SHIPS = [
+  { name: "Tiny Scout Drone", primary: "#38bdf8", accent: "#e0f2fe", glow: "#0284c7", shape: "drone" },
+  { name: "Crimson Interceptor", primary: "#f43f5e", accent: "#ffe4e6", glow: "#e11d48", shape: "dart" },
+  { name: "Golden Starfighter", primary: "#fbbf24", accent: "#fef3c7", glow: "#d97706", shape: "wing" },
+  { name: "Neon Stealth Wing", primary: "#a855f7", accent: "#f3e8ff", glow: "#7e22ce", shape: "stealth" }
+];
+let shipIndex = 0;
+
+// Background stars & planets
+const bgStars = Array.from({ length: 55 }, () => ({
+  x: Math.random() * 400,
+  y: Math.random() * 400,
+  r: Math.random() * 1.6 + 0.4,
+  s: Math.random() * 0.5 + 0.2
+}));
+
+// Player
+const player = {
+  x: 200,
+  y: 200,
+  w: 28,
+  h: 22,
+  vy: 0,
+  shield: 0,
+  slowMo: 0,
+  trail: []
+};
+
+// Entities
+let platforms = [];
+let starItem = { x: 200, y: -30, r: 9 };
+let powerUp = { x: 120, y: -180, r: 10, type: "shield", active: false };
+let asteroids = [];
+
+// Controls
+const keys = { up: false, down: false, left: false, right: false };
+window.addEventListener("keydown", (e) => {
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+    e.preventDefault();
+  }
+  if (gameState === "MENU") {
+    if (e.code === "ArrowLeft") { shipIndex = (shipIndex - 1 + SHIPS.length) % SHIPS.length; playTone(320, "sine", 0.08); }
+    if (e.code === "ArrowRight") { shipIndex = (shipIndex + 1) % SHIPS.length; playTone(360, "sine", 0.08); }
+    if (e.code === "Digit1") buyUpgrade("jump");
+    if (e.code === "Digit2") buyUpgrade("speed");
+    if (e.code === "Digit3") buyUpgrade("star");
+    if (e.code === "Space" || e.code === "Enter") startGame();
+    return;
+  }
+  if (gameState === "GAMEOVER") {
+    if (e.code === "Space" || e.code === "Enter") startGame();
+    if (e.code === "KeyM") goToMenu();
+    return;
+  }
+  if (e.code === "ArrowUp") {
+    if (!keys.up) {
+      score += 1;
+      playTone(440 + jumpLevel * 25, "triangle", 0.12);
+    }
+    keys.up = true;
+  }
+  if (e.code === "ArrowDown") keys.down = true;
+  if (e.code === "ArrowLeft") keys.left = true;
+  if (e.code === "ArrowRight") keys.right = true;
+});
+
+window.addEventListener("keyup", (e) => {
+  if (e.code === "ArrowUp") keys.up = false;
+  if (e.code === "ArrowDown") keys.down = false;
+  if (e.code === "ArrowLeft") keys.left = false;
+  if (e.code === "ArrowRight") keys.right = false;
+});
+
+function bindTouch(id, keyName, isJump = false) {
+  const el = document.getElementById(id);
+  const start = (e) => {
+    e.preventDefault();
+    if (gameState !== "PLAY") return;
+    if (isJump && !keys.up) {
+      score += 1;
+      playTone(440 + jumpLevel * 25, "triangle", 0.12);
+    }
+    keys[keyName] = true;
+  };
+  const end = (e) => {
+    e.preventDefault();
+    keys[keyName] = false;
+  };
+  el.addEventListener("mousedown", start);
+  el.addEventListener("mouseup", end);
+  el.addEventListener("mouseleave", end);
+  el.addEventListener("touchstart", start, { passive: false });
+  el.addEventListener("touchend", end, { passive: false });
+}
+bindTouch("btnLeft", "left");
+bindTouch("btnRight", "right");
+bindTouch("btnUp", "up", true);
+bindTouch("btnDown", "down");
+
+document.getElementById("menuBtn").onclick = () => goToMenu();
+
+function buyUpgrade(type) {
+  if (bankPoints < UPGRADE_COST) {
+    playTone(150, "sawtooth", 0.12);
+    return;
+  }
+  if (type === "jump" && jumpLevel < 6) {
+    bankPoints -= UPGRADE_COST;
+    jumpLevel++;
+    playTone(620, "sine", 0.15);
+  } else if (type === "speed" && speedLevel < 6) {
+    bankPoints -= UPGRADE_COST;
+    speedLevel++;
+    playTone(660, "sine", 0.15);
+  } else if (type === "star" && starLevel < 6) {
+    bankPoints -= UPGRADE_COST;
+    starLevel++;
+    playTone(700, "sine", 0.15);
+  }
+}
+
+// Canvas click UI buttons
+let clickZones = [];
+canvas.addEventListener("click", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const scaleX = canvas.width / rect.width;
+  const scaleY = canvas.height / rect.height;
+  const mx = (e.clientX - rect.left) * scaleX;
+  const my = (e.clientY - rect.top) * scaleY;
+  for (const z of clickZones) {
+    if (mx >= z.x && mx <= z.x + z.w && my >= z.y && my <= z.y + z.h) {
+      z.action();
+      break;
+    }
+  }
+});
+
+function initPlatforms() {
+  const coords = [
+    { x: 69, y: 69, type: "normal" },
+    { x: 200, y: 260, type: "normal" },
+    { x: 300, y: 360, type: "moving" },
+    { x: 100, y: 160, type: "normal" },
+    { x: 300, y: 160, type: "crumble" }
+  ];
+  platforms = coords.map((c) => ({
+    x: c.x,
+    y: c.y,
+    w: 84,
+    h: 16,
+    type: c.type,
+    vx: c.type === "moving" ? 1.8 : 0,
+    crumbleTimer: 0,
+    broken: false
+  }));
+}
+
+function startGame() {
+  score = 0;
+  player.x = 200;
+  player.y = 200;
+  player.vy = 0;
+  player.shield = 0;
+  player.slowMo = 0;
+  player.trail = [];
+  initPlatforms();
+  starItem = { x: 60 + Math.random() * 280, y: -20, r: 9 };
+  powerUp = { x: 60 + Math.random() * 280, y: -260, r: 10, type: Math.random() < 0.5 ? "shield" : "slow" };
+  asteroids = [
+    { x: 90, y: -120, r: 12, vy: 2.6, vx: 0.4 },
+    { x: 310, y: -320, r: 14, vy: 3.0, vx: -0.5 }
+  ];
+  gameState = "PLAY";
+  playTone(520, "sine", 0.18);
+}
+
+function goToMenu() {
+  if (gameState === "PLAY") {
+    bankPoints += score;
+    if (score > highScore) highScore = score;
+  }
+  gameState = "MENU";
+}
+
+function triggerGameOver() {
+  if (gameState === "GAMEOVER") return;
+  gameState = "GAMEOVER";
+  bankPoints += score;
+  if (score > highScore) highScore = score;
+  playTone(140, "sawtooth", 0.35, 0.12);
+}
+
+function drawSpaceBackground() {
+  ctx.fillStyle = "#030712";
+  ctx.fillRect(0, 0, 400, 400);
+
+  // Subtle nebula glow
+  const grad = ctx.createRadialGradient(310, 90, 10, 310, 90, 140);
+  grad.addColorStop(0, "rgba(56, 189, 248, 0.14)");
+  grad.addColorStop(1, "rgba(3, 7, 18, 0)");
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 400, 400);
+
+  // Distant planet
+  ctx.beginPath();
+  ctx.arc(325, 75, 26, 0, Math.PI * 2);
+  ctx.fillStyle = "#1e3a8a";
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(325, 75, 42, 8, -0.35, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(147, 197, 253, 0.45)";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Moving stars
+  ctx.fillStyle = "#f8fafc";
+  for (const s of bgStars) {
+    if (gameState === "PLAY") {
+      s.y += s.s;
+      if (s.y > 400) { s.y = 0; s.x = Math.random() * 400; }
+    }
+    ctx.globalAlpha = 0.4 + s.r * 0.3;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawShip(x, y, scale, shipCfg, hasShield = false) {
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(scale, scale);
+
+  // Thruster flame
+  ctx.beginPath();
+  ctx.moveTo(-6, 10);
+  ctx.lineTo(0, 18 + Math.random() * 6);
+  ctx.lineTo(6, 10);
+  ctx.fillStyle = "#38bdf8";
+  ctx.fill();
+
+  ctx.shadowColor = shipCfg.glow;
+  ctx.shadowBlur = 10;
+
+  if (shipCfg.shape === "drone") {
+    ctx.fillStyle = shipCfg.primary;
+    ctx.fillRect(-14, -4, 28, 8);
+    ctx.beginPath();
+    ctx.arc(0, -2, 8, 0, Math.PI * 2);
+    ctx.fillStyle = shipCfg.accent;
+    ctx.fill();
+    ctx.fillStyle = "#0f172a";
+    ctx.fillRect(-16, -8, 6, 4);
+    ctx.fillRect(10, -8, 6, 4);
+  } else if (shipCfg.shape === "dart") {
+    ctx.beginPath();
+    ctx.moveTo(0, -16);
+    ctx.lineTo(15, 12);
+    ctx.lineTo(0, 7);
+    ctx.lineTo(-15, 12);
+    ctx.closePath();
+    ctx.fillStyle = shipCfg.primary;
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(0, -1, 4, 0, Math.PI * 2);
+    ctx.fillStyle = shipCfg.accent;
+    ctx.fill();
+  } else if (shipCfg.shape === "wing") {
+    ctx.beginPath();
+    ctx.moveTo(0, -14);
+    ctx.lineTo(18, 8);
+    ctx.lineTo(6, 12);
+    ctx.lineTo(0, 4);
+    ctx.lineTo(-6, 12);
+    ctx.lineTo(-18, 8);
+    ctx.closePath();
+    ctx.fillStyle = shipCfg.primary;
+    ctx.fill();
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(0, -15);
+    ctx.lineTo(17, 10);
+    ctx.lineTo(0, 14);
+    ctx.lineTo(-17, 10);
+    ctx.closePath();
+    ctx.fillStyle = shipCfg.primary;
+    ctx.fill();
+  }
+
+  ctx.shadowBlur = 0;
+  if (hasShield) {
+    ctx.beginPath();
+    ctx.arc(0, 0, 22, 0, Math.PI * 2);
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function drawButton(x, y, w, h, label, bg, border, action) {
+  ctx.fillStyle = bg;
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "bold 12px system-ui, sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(label, x + w / 2, y + h / 2);
+
+  clickZones.push({ x, y, w, h, action });
+}
+
+function updateAndDrawPlay() {
+  clickZones = [];
+  const jumpForce = -6.5 - (jumpLevel - 1) * 0.5;
+  const moveSpeed = 7 + (speedLevel - 1) * 1.1;
+
+  if (keys.up) player.vy = jumpForce;
+  if (keys.down) player.y += moveSpeed;
+  if (keys.left) player.x -= moveSpeed;
+  if (keys.right) player.x += moveSpeed;
+
+  player.x = Math.max(16, Math.min(384, player.x));
+  // 50% slower gravity (0.35 instead of 0.7)
+  player.vy += 0.35;
+  player.y += player.vy;
+
+  if (player.shield > 0) player.shield--;
+  if (player.slowMo > 0) player.slowMo--;
+
+  // Trail
+  player.trail.push({ x: player.x, y: player.y + 8, life: 12 });
+  for (let i = player.trail.length - 1; i >= 0; i--) {
+    const t = player.trail[i];
+    t.life--;
+    if (t.life <= 0) { player.trail.splice(i, 1); continue; }
+    ctx.fillStyle = `rgba(56, 189, 248, ${t.life / 20})`;
+    ctx.beginPath();
+    ctx.arc(t.x, t.y, t.life / 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Platform speed scaling
+  let baseSpeed = 2;
+  if (score >= 50) baseSpeed = 4;
+  else if (score >= 20) baseSpeed = 3;
+  if (player.slowMo > 0) baseSpeed *= 0.5;
+
+  // Update & draw platforms
+  for (const p of platforms) {
+    if (p.type === "moving") {
+      p.x += p.vx;
+      if (p.x < 50 || p.x > 350) p.vx *= -1;
+    }
+    p.y += baseSpeed;
+
+    if (!p.broken) {
+      const halfW = p.w / 2;
+      const halfH = p.h / 2;
+      const dx = player.x - p.x;
+      const dy = player.y - p.y;
+      const combinedHalfW = player.w / 2 + halfW;
+      const combinedHalfH = player.h / 2 + halfH;
+
+      if (Math.abs(dx) < combinedHalfW && Math.abs(dy) < combinedHalfH) {
+        const overlapX = combinedHalfW - Math.abs(dx);
+        const overlapY = combinedHalfH - Math.abs(dy);
+        if (overlapX >= overlapY) {
+          if (dy > 0) {
+            player.y += overlapY;
+            if (player.vy < 0) player.vy = 0;
+          } else {
+            player.y -= overlapY;
+            if (player.vy > 0) player.vy = 0;
+            if (p.type === "crumble") p.crumbleTimer++;
+          }
+        } else {
+          player.x += dx > 0 ? overlapX : -overlapX;
+        }
+      }
+      if (p.type === "crumble" && p.crumbleTimer > 28) {
+        p.broken = true;
+        playTone(210, "square", 0.1);
+      }
+    }
+
+    if (p.y >= 410) {
+      p.y = -10;
+      p.x = 69 + Math.random() * 231;
+      p.broken = false;
+      p.crumbleTimer = 0;
+    }
+
+    if (!p.broken) {
+      ctx.fillStyle = p.type === "moving" ? "#38bdf8" : p.type === "crumble" ? "#f97316" : "#64748b";
+      ctx.beginPath();
+      ctx.roundRect(p.x - p.w / 2, p.y - p.h / 2, p.w, p.h, 5);
+      ctx.fill();
+      ctx.fillStyle = "#e2e8f0";
+      ctx.fillRect(p.x - p.w / 2 + 4, p.y - p.h / 2 + 2, p.w - 8, 3);
+    }
+  }
+
+  // Bonus Star
+  starItem.y += baseSpeed * 1.15;
+  if (Math.hypot(player.x - starItem.x, player.y - starItem.y) < 22) {
+    score += 5 * starLevel;
+    playTone(780, "sine", 0.14);
+    starItem.y = -30;
+    starItem.x = 50 + Math.random() * 300;
+  }
+  if (starItem.y > 415) {
+    starItem.y = -30;
+    starItem.x = 50 + Math.random() * 300;
+  }
+  ctx.fillStyle = "#facc15";
+  ctx.beginPath();
+  ctx.arc(starItem.x, starItem.y, starItem.r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Power-ups (Shield / Slow-Mo)
+  powerUp.y += baseSpeed * 0.95;
+  if (Math.hypot(player.x - powerUp.x, player.y - powerUp.y) < 22) {
+    if (powerUp.type === "shield") player.shield = 360;
+    else player.slowMo = 300;
+    playTone(880, "triangle", 0.18);
+    powerUp.y = -350;
+    powerUp.x = 50 + Math.random() * 300;
+    powerUp.type = Math.random() < 0.5 ? "shield" : "slow";
+  }
+  if (powerUp.y > 420) {
+    powerUp.y = -320;
+    powerUp.x = 50 + Math.random() * 300;
+    powerUp.type = Math.random() < 0.5 ? "shield" : "slow";
+  }
+  ctx.fillStyle = powerUp.type === "shield" ? "#38bdf8" : "#a855f7";
+  ctx.beginPath();
+  ctx.arc(powerUp.x, powerUp.y, powerUp.r, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#fff";
+  ctx.font = "bold 10px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(powerUp.type === "shield" ? "S" : "T", powerUp.x, powerUp.y);
+
+  // Asteroids
+  for (const a of asteroids) {
+    a.y += a.vy * (player.slowMo > 0 ? 0.5 : 1);
+    a.x += a.vx;
+    if (a.x < 20 || a.x > 380) a.vx *= -1;
+    if (a.y > 420) {
+      a.y = -60 - Math.random() * 140;
+      a.x = 40 + Math.random() * 320;
+    }
+    ctx.fillStyle = "#78716c";
+    ctx.beginPath();
+    ctx.arc(a.x, a.y, a.r, 0, Math.PI * 2);
+    ctx.fill();
+
+    if (Math.hypot(player.x - a.x, player.y - a.y) < a.r + 11) {
+      if (player.shield > 0) {
+        player.shield = 0;
+        a.y = -120;
+        playTone(300, "square", 0.15);
+      } else {
+        triggerGameOver();
+      }
+    }
+  }
+
+  // Draw player
+  drawShip(player.x, player.y, 1.0, SHIPS[shipIndex], player.shield > 0);
+
+  // Boundaries
+  if (player.y >= 400 || player.y <= -6) {
+    triggerGameOver();
+  }
+
+  // HUD
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "bold 14px system-ui, sans-serif";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "top";
+  ctx.fillText(`Score: ${score}`, 14, 14);
+  ctx.fillText(`Best: ${highScore}`, 14, 33);
+  ctx.fillStyle = "#fbbf24";
+  ctx.fillText(`Bank: ${bankPoints} pts`, 14, 52);
+
+  if (player.shield > 0) {
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillText("SHIELD ACTIVE", 275, 14);
+  }
+  if (player.slowMo > 0) {
+    ctx.fillStyle = "#c084fc";
+    ctx.fillText("SLOW-MO", 305, 33);
+  }
+}
+
+function drawMenu() {
+  clickZones = [];
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  ctx.fillStyle = "#38bdf8";
+  ctx.font = "bold 22px system-ui, sans-serif";
+  ctx.fillText("SPACE DRONE JUMPER", 200, 34);
+
+  ctx.fillStyle = "#fbbf24";
+  ctx.font = "bold 14px system-ui, sans-serif";
+  ctx.fillText(`Available Upgrade Points: ${bankPoints}`, 200, 62);
+
+  // Ship Preview Card
+  drawShip(200, 122, 1.75, SHIPS[shipIndex], false);
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "bold 15px system-ui, sans-serif";
+  ctx.fillText(SHIPS[shipIndex].name, 200, 168);
+
+  drawButton(55, 110, 44, 30, "<", "#1e293b", "#475569", () => {
+    shipIndex = (shipIndex - 1 + SHIPS.length) % SHIPS.length;
+    playTone(320, "sine", 0.08);
+  });
+  drawButton(301, 110, 44, 30, ">", "#1e293b", "#475569", () => {
+    shipIndex = (shipIndex + 1) % SHIPS.length;
+    playTone(360, "sine", 0.08);
+  });
+
+  // Upgrade Shop (20 pts each)
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "bold 12px system-ui, sans-serif";
+  ctx.fillText("SHIP UPGRADES (20 PTS EACH)", 200, 198);
+
+  const canBuy = bankPoints >= UPGRADE_COST;
+  const btnBg = canBuy ? "#0369a1" : "#1e293b";
+  const btnBorder = canBuy ? "#38bdf8" : "#334155";
+
+  drawButton(40, 214, 320, 32,
+    `[1] Thruster Jump (Lv ${jumpLevel}/6) — ${jumpLevel >= 6 ? "MAXED" : "Upgrade (20 pts)"}`,
+    btnBg, btnBorder, () => buyUpgrade("jump")
+  );
+  drawButton(40, 254, 320, 32,
+    `[2] Side Agility (Lv ${speedLevel}/6) — ${speedLevel >= 6 ? "MAXED" : "Upgrade (20 pts)"}`,
+    btnBg, btnBorder, () => buyUpgrade("speed")
+  );
+  drawButton(40, 294, 320, 32,
+    `[3] Star Bonus x${starLevel} (Lv ${starLevel}/6) — ${starLevel >= 6 ? "MAXED" : "Upgrade (20 pts)"}`,
+    btnBg, btnBorder, () => buyUpgrade("star")
+  );
+
+  drawButton(90, 342, 220, 40, "LAUNCH MISSION (SPACE)", "#15803d", "#4ade80", () => startGame());
+}
+
+function drawGameOver() {
+  clickZones = [];
+  ctx.fillStyle = "rgba(2, 6, 23, 0.82)";
+  ctx.fillRect(0, 0, 400, 400);
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+
+  ctx.fillStyle = "#f43f5e";
+  ctx.font = "bold 28px system-ui, sans-serif";
+  ctx.fillText("GAME OVER", 200, 115);
+
+  ctx.fillStyle = "#f8fafc";
+  ctx.font = "bold 16px system-ui, sans-serif";
+  ctx.fillText(`Run Score: ${score}   |   Best: ${highScore}`, 200, 162);
+
+  ctx.fillStyle = "#fbbf24";
+  ctx.font = "bold 16px system-ui, sans-serif";
+  ctx.fillText(`Total Banked Points: ${bankPoints}`, 200, 194);
+
+  drawButton(85, 235, 230, 38, "PLAY AGAIN (SPACE)", "#15803d", "#4ade80", () => startGame());
+  drawButton(85, 285, 230, 38, "MAIN MENU / UPGRADES (M)", "#0369a1", "#38bdf8", () => goToMenu());
+}
+
+function loop() {
+  drawSpaceBackground();
+  if (gameState === "MENU") drawMenu();
+  else if (gameState === "PLAY") updateAndDrawPlay();
+  else drawGameOver();
+  requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>

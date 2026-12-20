@@ -1,0 +1,1437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Space Drone Jumper v2</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+    body {
+      margin: 0;
+      background: #04060e;
+      color: #f8fafc;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 100vh;
+      padding: 12px;
+    }
+    .top-bar {
+      width: 100%;
+      max-width: 440px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 8px;
+      gap: 8px;
+    }
+    .badge {
+      background: #0f172a;
+      border: 1px solid #1e293b;
+      padding: 5px 10px;
+      border-radius: 8px;
+      font-size: 12px;
+      color: #38bdf8;
+      font-weight: 600;
+    }
+    .bar-actions {
+      display: flex;
+      gap: 6px;
+    }
+    button.mini-btn {
+      background: #1e293b;
+      color: #e2e8f0;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+    button.mini-btn:hover {
+      background: #334155;
+      border-color: #475569;
+    }
+    button.mini-btn.active {
+      background: #0369a1;
+      border-color: #38bdf8;
+      color: #fff;
+    }
+    button.mini-btn.danger:hover {
+      background: #7f1d1d;
+      border-color: #ef4444;
+      color: #fecaca;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      max-width: 440px;
+      height: auto;
+      border: 2px solid #1e293b;
+      border-radius: 14px;
+      box-shadow: 0 10px 35px rgba(2, 132, 199, 0.22);
+      background: #050814;
+      cursor: pointer;
+    }
+    .touch-controls {
+      width: 100%;
+      max-width: 440px;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .touch-btn {
+      background: #0f172a;
+      border: 1px solid #334155;
+      color: #e2e8f0;
+      border-radius: 10px;
+      padding: 12px 0;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+    .touch-btn:active {
+      background: #0284c7;
+      border-color: #38bdf8;
+      color: #fff;
+    }
+    .hint {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #94a3b8;
+      text-align: center;
+      max-width: 440px;
+      line-height: 1.4;
+    }
+  </style>
+</head>
+<body>
+  <div class="top-bar">
+    <div class="badge" id="saveStatus">Auto-Save: Ready</div>
+    <div class="bar-actions">
+      <button class="mini-btn" id="btnSettingsTop">Settings</button>
+      <button class="mini-btn" id="btnMenuTop">Main Menu</button>
+      <button class="mini-btn danger" id="btnResetSave">Reset Save</button>
+    </div>
+  </div>
+
+  <canvas id="game" width="440" height="580"></canvas>
+
+  <div class="touch-controls">
+    <button class="touch-btn" id="tLeft">LEFT</button>
+    <button class="touch-btn" id="tUp">THRUST</button>
+    <button class="touch-btn" id="tDown">DOWN</button>
+    <button class="touch-btn" id="tRight">RIGHT</button>
+  </div>
+
+  <div class="hint" id="hintBar">
+    <b>Menu:</b> Left/Right (Switch Drone), 1/2/3 (Upgrades), Space (Launch) &bull;
+    <b>Play:</b> Arrow Keys or touch buttons
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const saveStatusEl = document.getElementById("saveStatus");
+    const btnSettingsTop = document.getElementById("btnSettingsTop");
+    const btnMenuTop = document.getElementById("btnMenuTop");
+    const btnResetSave = document.getElementById("btnResetSave");
+    const hintBar = document.getElementById("hintBar");
+
+    const SAVE_KEY = "space_drone_jumper_v2_full_settings";
+
+    // Translations Dictionary (English, Spanish, French)
+    const TRANSLATIONS = {
+      en: {
+        langName: "English",
+        speechLang: "en-US",
+        title: "SPACE DRONE JUMPER",
+        banked: "Banked Points",
+        best: "Best",
+        score: "Score",
+        bank: "Bank",
+        pts: "pts",
+        upgradesHeader: "UPGRADES (SHIP-SPECIFIC)",
+        launch: "LAUNCH MISSION (SPACE)",
+        footer: "Per-drone upgrades  •  50% Low Gravity  •  Auto-Saved",
+        gameOver: "GAME OVER",
+        runScore: "Run Score",
+        highScore: "High Score",
+        savedBalance: "Saved Bank Balance",
+        playAgain: "PLAY AGAIN (SPACE)",
+        backToMenu: "MAIN MENU & DRONE SHOP (M)",
+        settingsTitle: "SETTINGS & ACCESSIBILITY",
+        languageLabel: "Language",
+        soundEffectsLabel: "Sound Effects",
+        soundVolumeLabel: "Sound Volume",
+        narratorLabel: "Voice Narrator",
+        narratorTest: "Test Narrator Voice",
+        backBtn: "SAVE & BACK TO MENU",
+        on: "ON",
+        off: "OFF",
+        topSettings: "Settings",
+        topMenu: "Main Menu",
+        topReset: "Reset Save",
+        saveReady: "Auto-Save: Ready",
+        saveLoaded: "Save Loaded",
+        saveSaved: "Progress Saved!",
+        saveReset: "Save Reset!",
+        tLeft: "LEFT",
+        tUp: "THRUST",
+        tDown: "DOWN",
+        tRight: "RIGHT",
+        hint: "Menu: Left/Right (Switch Drone), 1/2/3 (Upgrades), Space (Launch) • Play: Arrow Keys or touch buttons",
+        narratorWelcome: "Welcome to Space Drone Jumper. Select your drone or open settings.",
+        narratorLaunch: "Launching mission with",
+        narratorHit: "Hull hit! Lives remaining:",
+        narratorShield: "Aegis shield absorbed impact!",
+        narratorStar: "Star collected!",
+        narratorUpgrade: "Upgraded",
+        narratorGameOver: "Game over. Final score:",
+        ships: {
+          scout: {
+            name: "Tiny Scout Drone",
+            powerTitle: "Passive: Star Magnet & +1 Extra Life",
+            powerDesc: "Pulls nearby stars & starts with 4 lives",
+            u1: "Tractor Magnet Range",
+            u2: "Gyro Lift Thrusters",
+            u3: "Star Value Multiplier"
+          },
+          crimson: {
+            name: "Crimson Interceptor",
+            powerTitle: "Passive: Plasma Blaster (Auto-Fires)",
+            powerDesc: "Shoots lasers upward to vaporize asteroids",
+            u1: "Plasma Rapid-Fire",
+            u2: "Afterburner Agility",
+            u3: "Asteroid Kill Bounty"
+          },
+          golden: {
+            name: "Golden Starfighter",
+            powerTitle: "Passive: 2x Gold Harvest & Aegis Shield",
+            powerDesc: "Earns double star points & blocks 1 hit",
+            u1: "Golden Greed Multiplier",
+            u2: "Solar Wing Boost",
+            u3: "Aegis Shield Recharge"
+          },
+          stealth: {
+            name: "Neon Stealth Wing",
+            powerTitle: "Passive: Chrono-Slow & Phase Dash",
+            powerDesc: "Slows falling hazards & phases cleanly",
+            u1: "Chrono Field Slowdown",
+            u2: "Warp Strafe Speed",
+            u3: "Phase Cloak Duration"
+          }
+        }
+      },
+      es: {
+        langName: "Español",
+        speechLang: "es-ES",
+        title: "SALTO DRON ESPACIAL",
+        banked: "Puntos Guardados",
+        best: "Récord",
+        score: "Puntos",
+        bank: "Banco",
+        pts: "pts",
+        upgradesHeader: "MEJORAS (POR NAVE)",
+        launch: "INICIAR MISIÓN (ESPACIO)",
+        footer: "Mejoras por nave  •  Gravedad 50% baja  •  Autoguardado",
+        gameOver: "FIN DEL JUEGO",
+        runScore: "Puntuación",
+        highScore: "Récord",
+        savedBalance: "Saldo Guardado",
+        playAgain: "JUGAR DE NUEVO (ESPACIO)",
+        backToMenu: "MENÚ PRINCIPAL Y TIENDA (M)",
+        settingsTitle: "AJUSTES Y ACCESIBILIDAD",
+        languageLabel: "Idioma",
+        soundEffectsLabel: "Efectos de Sonido",
+        soundVolumeLabel: "Volumen de Sonido",
+        narratorLabel: "Narrador de Voz",
+        narratorTest: "Probar Voz del Narrador",
+        backBtn: "GUARDAR Y VOLVER AL MENÚ",
+        on: "SÍ",
+        off: "NO",
+        topSettings: "Ajustes",
+        topMenu: "Menú",
+        topReset: "Reiniciar",
+        saveReady: "Autoguardado: Listo",
+        saveLoaded: "Partida Cargada",
+        saveSaved: "¡Progreso Guardado!",
+        saveReset: "¡Datos Reiniciados!",
+        tLeft: "IZQ",
+        tUp: "IMPULSO",
+        tDown: "ABAJO",
+        tRight: "DER",
+        hint: "Menú: Izq/Der (Cambiar Nave), 1/2/3 (Mejoras), Espacio (Iniciar) • Juego: Flechas o botones táctiles",
+        narratorWelcome: "Bienvenido a Salto Dron Espacial. Elige tu nave o abre ajustes.",
+        narratorLaunch: "Iniciando misión con",
+        narratorHit: "¡Impacto! Vidas restantes:",
+        narratorShield: "¡Escudo Aegis absorbió el impacto!",
+        narratorStar: "¡Estrella recogida!",
+        narratorUpgrade: "Mejorado",
+        narratorGameOver: "Fin del juego. Puntuación final:",
+        ships: {
+          scout: {
+            name: "Dron Explorador",
+            powerTitle: "Pasiva: Imán Estelar y +1 Vida Extra",
+            powerDesc: "Atrae estrellas cercanas y empieza con 4 vidas",
+            u1: "Alcance del Imán",
+            u2: "Propulsores Giroscópicos",
+            u3: "Multiplicador de Estrellas"
+          },
+          crimson: {
+            name: "Interceptor Carmesí",
+            powerTitle: "Pasiva: Láser de Plasma Automático",
+            powerDesc: "Dispara láseres para destruir asteroides",
+            u1: "Fuego Rápido de Plasma",
+            u2: "Agilidad Postcombustión",
+            u3: "Recompensa por Asteroide"
+          },
+          golden: {
+            name: "Caza Estelar Dorado",
+            powerTitle: "Pasiva: 2x Puntos Estrella y Escudo",
+            powerDesc: "Doble puntos por estrella y bloquea 1 golpe",
+            u1: "Multiplicador Dorado",
+            u2: "Impulso Solar",
+            u3: "Recarga de Escudo Aegis"
+          },
+          stealth: {
+            name: "Ala Sigilosa Neón",
+            powerTitle: "Pasiva: Campo Crono y Fase",
+            powerDesc: "Ralentiza peligros y atraviesa con fase",
+            u1: "Ralentización Crono",
+            u2: "Velocidad Lateral Warp",
+            u3: "Duración de Camuflaje"
+          }
+        }
+      },
+      fr: {
+        langName: "Français",
+        speechLang: "fr-FR",
+        title: "SAUT DRONE SPATIAL",
+        banked: "Points en Banque",
+        best: "Record",
+        score: "Score",
+        bank: "Banque",
+        pts: "pts",
+        upgradesHeader: "AMÉLIORATIONS (PAR VAISSEAU)",
+        launch: "LANCER LA MISSION (ESPACE)",
+        footer: "Améliorations par vaisseau  •  Gravité -50%  •  Sauvegarde auto",
+        gameOver: "PARTIE TERMINÉE",
+        runScore: "Score Final",
+        highScore: "Meilleur Score",
+        savedBalance: "Solde Sauvegardé",
+        playAgain: "REJOUER (ESPACE)",
+        backToMenu: "MENU PRINCIPAL & BOUTIQUE (M)",
+        settingsTitle: "PARAMÈTRES & ACCESSIBILITÉ",
+        languageLabel: "Langue",
+        soundEffectsLabel: "Effets Sonores",
+        soundVolumeLabel: "Volume Sonore",
+        narratorLabel: "Narrateur Vocal",
+        narratorTest: "Tester la Voix du Narrateur",
+        backBtn: "SAUVEGARDER ET RETOURNER",
+        on: "OUI",
+        off: "NON",
+        topSettings: "Paramètres",
+        topMenu: "Menu",
+        topReset: "Réinitialiser",
+        saveReady: "Sauvegarde: Prête",
+        saveLoaded: "Sauvegarde Chargée",
+        saveSaved: "Progrès Sauvegardés !",
+        saveReset: "Sauvegarde Effacée !",
+        tLeft: "GAUCHE",
+        tUp: "POUSSÉE",
+        tDown: "BAS",
+        tRight: "DROITE",
+        hint: "Menu: Gauche/Droite (Vaisseau), 1/2/3 (Améliorations), Espace (Lancer) • Jeu: Flèches ou boutons",
+        narratorWelcome: "Bienvenue dans Saut Drone Spatial. Choisissez votre vaisseau.",
+        narratorLaunch: "Lancement de la mission avec",
+        narratorHit: "Impact ! Vies restantes :",
+        narratorShield: "Bouclier Aegis a absorbé le choc !",
+        narratorStar: "Étoile collectée !",
+        narratorUpgrade: "Amélioré",
+        narratorGameOver: "Partie terminée. Score final :",
+        ships: {
+          scout: {
+            name: "Petit Drone Éclaireur",
+            powerTitle: "Passif : Aimant à Étoiles & +1 Vie",
+            powerDesc: "Attire les étoiles et démarre avec 4 vies",
+            u1: "Portée de l'Aimant",
+            u2: "Propulseurs Gyro",
+            u3: "Multiplicateur d'Étoiles"
+          },
+          crimson: {
+            name: "Intercepteur Cramoisi",
+            powerTitle: "Passif : Blaster Plasma Auto",
+            powerDesc: "Tire des lasers pour détruire les astéroïdes",
+            u1: "Tir Rapide Plasma",
+            u2: "Agilité Postcombustion",
+            u3: "Prime d'Astéroïde"
+          },
+          golden: {
+            name: "Chasseur Stellaire Doré",
+            powerTitle: "Passif : Étoiles x2 & Bouclier Aegis",
+            powerDesc: "Double points d'étoile et bloque 1 coup",
+            u1: "Multiplicateur Doré",
+            u2: "Propulsion Solaire",
+            u3: "Recharge Bouclier Aegis"
+          },
+          stealth: {
+            name: "Aile Furtive Néon",
+            powerTitle: "Passif : Champ Chrono & Phase",
+            powerDesc: "Ralentit les dangers et phase proprement",
+            u1: "Ralentissement Chrono",
+            u2: "Vitesse Latérale Warp",
+            u3: "Durée de Camouflage"
+          }
+        }
+      }
+    };
+
+    const LANG_ORDER = ["en", "es", "fr"];
+
+    const ships = [
+      {
+        id: "scout",
+        primary: "#38bdf8",
+        accent: "#e0f2fe",
+        glow: "#0284c7",
+        style: "drone",
+        upgrades: [
+          { key: "magnet", baseCost: 30, stepCost: 15 },
+          { key: "jump", baseCost: 30, stepCost: 15 },
+          { key: "star", baseCost: 35, stepCost: 15 }
+        ]
+      },
+      {
+        id: "crimson",
+        primary: "#f43f5e",
+        accent: "#ffe4e6",
+        glow: "#e11d48",
+        style: "dart",
+        upgrades: [
+          { key: "fireRate", baseCost: 35, stepCost: 15 },
+          { key: "speed", baseCost: 30, stepCost: 15 },
+          { key: "bounty", baseCost: 35, stepCost: 15 }
+        ]
+      },
+      {
+        id: "golden",
+        primary: "#facc15",
+        accent: "#fef9c3",
+        glow: "#ca8a04",
+        style: "wing",
+        upgrades: [
+          { key: "greed", baseCost: 35, stepCost: 20 },
+          { key: "jump", baseCost: 30, stepCost: 15 },
+          { key: "shieldRecharge", baseCost: 40, stepCost: 20 }
+        ]
+      },
+      {
+        id: "stealth",
+        primary: "#c084fc",
+        accent: "#f3e8ff",
+        glow: "#9333ea",
+        style: "stealth",
+        upgrades: [
+          { key: "chrono", baseCost: 35, stepCost: 15 },
+          { key: "speed", baseCost: 30, stepCost: 15 },
+          { key: "phaseDuration", baseCost: 35, stepCost: 15 }
+        ]
+      }
+    ];
+
+    function createDefaultShipLevels() {
+      return {
+        scout: { magnet: 1, jump: 1, star: 1 },
+        crimson: { fireRate: 1, speed: 1, bounty: 1 },
+        golden: { greed: 1, jump: 1, shieldRecharge: 1 },
+        stealth: { chrono: 1, speed: 1, phaseDuration: 1 }
+      };
+    }
+
+    // Persistent State (includes language, sound, volume, and narrator settings)
+    let state = {
+      highScore: 0,
+      bankPoints: 0,
+      shipIndex: 0,
+      shipLevels: createDefaultShipLevels(),
+      lang: "en",
+      soundEnabled: true,
+      soundVolume: 0.7,
+      narratorEnabled: false
+    };
+
+    function t() {
+      return TRANSLATIONS[state.lang] || TRANSLATIONS.en;
+    }
+
+    function applyDOMTranslations() {
+      const tr = t();
+      btnSettingsTop.textContent = tr.topSettings;
+      btnMenuTop.textContent = tr.topMenu;
+      btnResetSave.textContent = tr.topReset;
+      document.getElementById("tLeft").textContent = tr.tLeft;
+      document.getElementById("tUp").textContent = tr.tUp;
+      document.getElementById("tDown").textContent = tr.tDown;
+      document.getElementById("tRight").textContent = tr.tRight;
+      hintBar.textContent = tr.hint;
+    }
+
+    function loadSave() {
+      try {
+        const raw = localStorage.getItem(SAVE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          state.highScore = parsed.highScore || 0;
+          state.bankPoints = parsed.bankPoints || 0;
+          state.shipIndex = parsed.shipIndex || 0;
+          if (parsed.lang && TRANSLATIONS[parsed.lang]) state.lang = parsed.lang;
+          if (typeof parsed.soundEnabled === "boolean") state.soundEnabled = parsed.soundEnabled;
+          if (typeof parsed.soundVolume === "number") state.soundVolume = parsed.soundVolume;
+          if (typeof parsed.narratorEnabled === "boolean") state.narratorEnabled = parsed.narratorEnabled;
+
+          if (parsed.shipLevels) {
+            const def = createDefaultShipLevels();
+            for (const id of Object.keys(def)) {
+              state.shipLevels[id] = { ...def[id], ...(parsed.shipLevels[id] || {}) };
+            }
+          }
+          applyDOMTranslations();
+          saveStatusEl.textContent = t().saveLoaded;
+          return;
+        }
+      } catch (e) {}
+      applyDOMTranslations();
+      saveStatusEl.textContent = t().saveReady;
+    }
+
+    function writeSave(customLabel) {
+      const tr = t();
+      try {
+        localStorage.setItem(SAVE_KEY, JSON.stringify(state));
+        saveStatusEl.textContent = customLabel || tr.saveSaved;
+        setTimeout(() => {
+          saveStatusEl.textContent = "Auto-Save: ON";
+        }, 1800);
+      } catch (e) {
+        saveStatusEl.textContent = "Save Blocked";
+      }
+    }
+
+    loadSave();
+
+    // Optional Voice Narrator (Web Speech API)
+    function narrate(text, interrupt = true) {
+      if (!state.narratorEnabled) return;
+      try {
+        if (!("speechSynthesis" in window)) return;
+        if (interrupt) window.speechSynthesis.cancel();
+        const utter = new SpeechSynthesisUtterance(text);
+        utter.lang = t().speechLang;
+        utter.rate = 1.05;
+        utter.volume = Math.max(0.2, state.soundVolume);
+        window.speechSynthesis.speak(utter);
+      } catch (e) {}
+    }
+
+    // Runtime Game State
+    let gameState = "MENU"; // MENU, SETTINGS, PLAY, GAMEOVER
+    let score = 0;
+    let lives = 3;
+    let maxLives = 3;
+    let invulnTimer = 0;
+
+    let lasers = [];
+    let fireCooldown = 0;
+    let goldenShieldActive = false;
+    let goldenShieldTimer = 0;
+
+    const player = { x: 220, y: 280, vy: 0 };
+
+    const bgStars = Array.from({ length: 75 }, () => ({
+      x: Math.random() * canvas.width,
+      y: Math.random() * canvas.height,
+      r: Math.random() * 1.8 + 0.4,
+      s: Math.random() * 0.55 + 0.2
+    }));
+
+    let platforms = [];
+    let collectibleStar = { x: 220, y: -20, r: 11 };
+    let asteroids = [];
+    let particles = [];
+    const keys = {};
+
+    let uiButtons = [];
+
+    // Web Audio Synthesizer with Volume Control
+    let audioCtx = null;
+    function playTone(freq, type, duration, baseVol = 0.08) {
+      if (!state.soundEnabled || state.soundVolume <= 0) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        const finalVol = baseVol * state.soundVolume;
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+        gain.gain.setValueAtTime(finalVol, audioCtx.currentTime);
+        gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + duration);
+      } catch (e) {}
+    }
+
+    btnSettingsTop.addEventListener("click", () => {
+      if (gameState === "PLAY") {
+        if (score > state.highScore) state.highScore = score;
+        state.bankPoints += score;
+        writeSave();
+      }
+      gameState = gameState === "SETTINGS" ? "MENU" : "SETTINGS";
+      playTone(480, "sine", 0.08);
+    });
+
+    btnMenuTop.addEventListener("click", () => {
+      if (gameState === "PLAY") {
+        if (score > state.highScore) state.highScore = score;
+        state.bankPoints += score;
+        writeSave();
+      }
+      gameState = "MENU";
+      playTone(440, "sine", 0.08);
+    });
+
+    btnResetSave.addEventListener("click", () => {
+      const keepLang = state.lang;
+      const keepSound = state.soundEnabled;
+      const keepVol = state.soundVolume;
+      const keepNarrator = state.narratorEnabled;
+      state = {
+        highScore: 0,
+        bankPoints: 0,
+        shipIndex: 0,
+        shipLevels: createDefaultShipLevels(),
+        lang: keepLang,
+        soundEnabled: keepSound,
+        soundVolume: keepVol,
+        narratorEnabled: keepNarrator
+      };
+      writeSave(t().saveReset);
+      playTone(240, "sawtooth", 0.14);
+    });
+
+    function getCurrentShip() {
+      return ships[state.shipIndex];
+    }
+
+    function getShipText(ship) {
+      return t().ships[ship.id];
+    }
+
+    function getCurrentLevels() {
+      return state.shipLevels[getCurrentShip().id];
+    }
+
+    function getUpgradeCost(ship, upgIndex) {
+      const upg = ship.upgrades[upgIndex];
+      const lv = state.shipLevels[ship.id][upg.key] || 1;
+      return upg.baseCost + (lv - 1) * upg.stepCost;
+    }
+
+    function buyUpgrade(upgIndex) {
+      const ship = getCurrentShip();
+      const upg = ship.upgrades[upgIndex];
+      if (!upg) return;
+      const cost = getUpgradeCost(ship, upgIndex);
+      if (state.bankPoints < cost) {
+        playTone(160, "sawtooth", 0.14);
+        return;
+      }
+      state.bankPoints -= cost;
+      state.shipLevels[ship.id][upg.key] += 1;
+      const shipTxt = getShipText(ship);
+      const upgName = shipTxt["u" + (upgIndex + 1)];
+      writeSave();
+      playTone(680, "triangle", 0.16);
+      narrate(`${t().narratorUpgrade} ${upgName}`);
+    }
+
+    function startNewRun() {
+      const ship = getCurrentShip();
+      const lvs = getCurrentLevels();
+      const shipTxt = getShipText(ship);
+
+      player.x = canvas.width / 2;
+      player.y = 260;
+      player.vy = 0;
+      score = 0;
+
+      maxLives = ship.id === "scout" ? 4 : 3;
+      lives = maxLives;
+      invulnTimer = ship.id === "stealth" ? 110 + (lvs.phaseDuration - 1) * 25 : 75;
+
+      lasers = [];
+      fireCooldown = 25;
+      goldenShieldActive = ship.id === "golden";
+      goldenShieldTimer = 0;
+      particles = [];
+
+      platforms = [
+        { x: 80, y: 100, w: 90, h: 14, vx: 0 },
+        { x: 220, y: 320, w: 90, h: 14, vx: 0 },
+        { x: 330, y: 450, w: 90, h: 14, vx: 1.7 },
+        { x: 110, y: 210, w: 90, h: 14, vx: 0 },
+        { x: 330, y: 210, w: 90, h: 14, vx: -1.4 }
+      ];
+
+      collectibleStar = { x: 60 + Math.random() * (canvas.width - 120), y: -25, r: 11 };
+      asteroids = [
+        { x: 95, y: -110, r: 14, vy: 2.3, rot: 0 },
+        { x: 340, y: -330, r: 16, vy: 2.8, rot: 1 }
+      ];
+
+      gameState = "PLAY";
+      playTone(520, "triangle", 0.14);
+      narrate(`${t().narratorLaunch} ${shipTxt.name}`);
+    }
+
+    function triggerJump() {
+      const ship = getCurrentShip();
+      const lvs = getCurrentLevels();
+      const jumpBonus = lvs.jump ? (lvs.jump - 1) * 0.65 : 0;
+      player.vy = -7.2 - jumpBonus;
+
+      const jumpPts = ship.id === "golden" && lvs.greed >= 2 ? 2 : 1;
+      score += jumpPts;
+
+      playTone(320 + jumpBonus * 35, "sine", 0.09);
+      for (let i = 0; i < 6; i++) {
+        particles.push({
+          x: player.x + (Math.random() - 0.5) * 14,
+          y: player.y + 12,
+          vy: 2.5 + Math.random() * 2.5,
+          life: 16,
+          color: ship.primary
+        });
+      }
+    }
+
+    window.addEventListener("keydown", (e) => {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) {
+        e.preventDefault();
+      }
+      const firstPress = !keys[e.code];
+      keys[e.code] = true;
+
+      if (gameState === "MENU" && firstPress) {
+        if (e.code === "ArrowRight") {
+          state.shipIndex = (state.shipIndex + 1) % ships.length;
+          writeSave();
+          playTone(440, "sine", 0.08);
+          narrate(getShipText(getCurrentShip()).name);
+        } else if (e.code === "ArrowLeft") {
+          state.shipIndex = (state.shipIndex - 1 + ships.length) % ships.length;
+          writeSave();
+          playTone(440, "sine", 0.08);
+          narrate(getShipText(getCurrentShip()).name);
+        } else if (e.code === "Digit1") {
+          buyUpgrade(0);
+        } else if (e.code === "Digit2") {
+          buyUpgrade(1);
+        } else if (e.code === "Digit3") {
+          buyUpgrade(2);
+        } else if (e.code === "Space") {
+          startNewRun();
+        }
+      } else if (gameState === "SETTINGS" && firstPress) {
+        if (e.code === "Escape" || e.code === "KeyM") {
+          gameState = "MENU";
+        }
+      } else if (gameState === "PLAY" && firstPress) {
+        if (e.code === "ArrowUp") {
+          triggerJump();
+        }
+      } else if (gameState === "GAMEOVER" && firstPress) {
+        if (e.code === "Space") {
+          startNewRun();
+        } else if (e.code === "KeyM") {
+          gameState = "MENU";
+        }
+      }
+    });
+
+    window.addEventListener("keyup", (e) => {
+      keys[e.code] = false;
+    });
+
+    function bindHoldButton(id, code, onPress) {
+      const el = document.getElementById(id);
+      const down = (e) => {
+        e.preventDefault();
+        if (!keys[code] && onPress) onPress();
+        keys[code] = true;
+      };
+      const up = (e) => {
+        e.preventDefault();
+        keys[code] = false;
+      };
+      el.addEventListener("mousedown", down);
+      el.addEventListener("mouseup", up);
+      el.addEventListener("mouseleave", up);
+      el.addEventListener("touchstart", down, { passive: false });
+      el.addEventListener("touchend", up, { passive: false });
+    }
+
+    bindHoldButton("tLeft", "ArrowLeft");
+    bindHoldButton("tRight", "ArrowRight");
+    bindHoldButton("tDown", "ArrowDown");
+    bindHoldButton("tUp", "ArrowUp", () => {
+      if (gameState === "PLAY") triggerJump();
+    });
+
+    canvas.addEventListener("click", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = canvas.width / rect.width;
+      const scaleY = canvas.height / rect.height;
+      const mx = (e.clientX - rect.left) * scaleX;
+      const my = (e.clientY - rect.top) * scaleY;
+
+      for (const b of uiButtons) {
+        if (mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h) {
+          b.action();
+          break;
+        }
+      }
+    });
+
+    function drawShip(x, y, scale, ship, alpha = 1) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(scale, scale);
+      ctx.globalAlpha = alpha;
+      ctx.shadowColor = ship.glow;
+      ctx.shadowBlur = 14;
+
+      if (ship.style === "drone") {
+        ctx.fillStyle = "#94a3b8";
+        ctx.fillRect(-20, -4, 40, 4);
+        ctx.fillStyle = ship.accent;
+        const bw = 14 + Math.sin(Date.now() * 0.04) * 3;
+        ctx.fillRect(-18 - bw / 2, -8, bw, 2.5);
+        ctx.fillRect(18 - bw / 2, -8, bw, 2.5);
+        ctx.fillStyle = ship.primary;
+        ctx.beginPath();
+        ctx.ellipse(0, 2, 13, 9, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = ship.accent;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 7, 4, 0, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (ship.style === "dart") {
+        ctx.fillStyle = ship.primary;
+        ctx.beginPath();
+        ctx.moveTo(0, -16);
+        ctx.lineTo(17, 12);
+        ctx.lineTo(0, 7);
+        ctx.lineTo(-17, 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = ship.accent;
+        ctx.beginPath();
+        ctx.arc(0, -1, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (ship.style === "wing") {
+        ctx.fillStyle = ship.primary;
+        ctx.beginPath();
+        ctx.moveTo(0, -15);
+        ctx.lineTo(20, 9);
+        ctx.lineTo(7, 13);
+        ctx.lineTo(0, 5);
+        ctx.lineTo(-7, 13);
+        ctx.lineTo(-20, 9);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = ship.accent;
+        ctx.beginPath();
+        ctx.arc(0, -2, 4.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = ship.primary;
+        ctx.beginPath();
+        ctx.moveTo(0, -16);
+        ctx.lineTo(19, 10);
+        ctx.lineTo(0, 14);
+        ctx.lineTo(-19, 10);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = ship.accent;
+        ctx.beginPath();
+        ctx.moveTo(0, -7);
+        ctx.lineTo(5, 5);
+        ctx.lineTo(0, 3);
+        ctx.lineTo(-5, 5);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      ctx.restore();
+    }
+
+    function drawHeart(x, y, filled) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.fillStyle = filled ? "#f43f5e" : "#1e293b";
+      ctx.strokeStyle = filled ? "#fda4af" : "#475569";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 6);
+      ctx.bezierCurveTo(-10, -2, -10, -10, 0, -4);
+      ctx.bezierCurveTo(10, -10, 10, -2, 0, 6);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawBackground() {
+      ctx.fillStyle = "#050814";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      const grad = ctx.createRadialGradient(355, 115, 8, 355, 115, 48);
+      grad.addColorStop(0, "#3b82f6");
+      grad.addColorStop(1, "#1e1b4b");
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(355, 115, 42, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(355, 115);
+      ctx.rotate(-0.32);
+      ctx.strokeStyle = "rgba(147, 197, 253, 0.45)";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 68, 13, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.fillStyle = "#ffffff";
+      for (const s of bgStars) {
+        s.y += s.s;
+        if (s.y > canvas.height) {
+          s.y = 0;
+          s.x = Math.random() * canvas.width;
+        }
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function loseLife(fromHazard = false) {
+      if (invulnTimer > 0) return;
+      const ship = getCurrentShip();
+      const lvs = getCurrentLevels();
+      const tr = t();
+
+      if (fromHazard && ship.id === "golden" && goldenShieldActive) {
+        goldenShieldActive = false;
+        goldenShieldTimer = Math.max(240, 600 - (lvs.shieldRecharge - 1) * 90);
+        invulnTimer = 50;
+        playTone(620, "sine", 0.22);
+        narrate(tr.narratorShield);
+        return;
+      }
+
+      lives -= 1;
+      playTone(170, "sawtooth", 0.25);
+
+      if (lives <= 0) {
+        if (score > state.highScore) state.highScore = score;
+        state.bankPoints += score;
+        writeSave();
+        gameState = "GAMEOVER";
+        narrate(`${tr.narratorGameOver} ${score}`);
+      } else {
+        player.x = canvas.width / 2;
+        player.y = 260;
+        player.vy = -3.5;
+        invulnTimer = ship.id === "stealth" ? 115 + (lvs.phaseDuration - 1) * 25 : 85;
+        narrate(`${tr.narratorHit} ${lives}`);
+      }
+    }
+
+    function updateAndDrawPlay() {
+      uiButtons = [];
+      const ship = getCurrentShip();
+      const lvs = getCurrentLevels();
+      const tr = t();
+      const shipTxt = getShipText(ship);
+
+      const speedBonus = lvs.speed ? (lvs.speed - 1) * 1.15 : 0;
+      const baseSpd = ship.id === "stealth" ? 7.0 : 6.2;
+      const moveSpeed = baseSpd + speedBonus;
+
+      if (keys["ArrowUp"]) {
+        const jumpBonus = lvs.jump ? (lvs.jump - 1) * 0.55 : 0;
+        player.vy = Math.min(player.vy, -6.5 - jumpBonus);
+      }
+      if (keys["ArrowDown"]) player.y += moveSpeed;
+      if (keys["ArrowLeft"]) player.x -= moveSpeed;
+      if (keys["ArrowRight"]) player.x += moveSpeed;
+
+      if (player.x < 16) player.x = 16;
+      if (player.x > canvas.width - 16) player.x = canvas.width - 16;
+
+      // 50% Slower Gravity (0.35)
+      player.vy += 0.35;
+      if (player.vy > 7.5) player.vy = 7.5;
+      player.y += player.vy;
+
+      if (invulnTimer > 0) invulnTimer--;
+
+      if (ship.id === "golden" && !goldenShieldActive) {
+        goldenShieldTimer--;
+        if (goldenShieldTimer <= 0) {
+          goldenShieldActive = true;
+          playTone(740, "sine", 0.14);
+        }
+      }
+
+      if (ship.id === "crimson") {
+        fireCooldown--;
+        if (fireCooldown <= 0) {
+          lasers.push({ x: player.x, y: player.y - 16, vy: -9.5 });
+          fireCooldown = Math.max(18, 52 - (lvs.fireRate - 1) * 8);
+          playTone(780, "square", 0.05, 0.03);
+        }
+      }
+
+      for (let i = lasers.length - 1; i >= 0; i--) {
+        const l = lasers[i];
+        l.y += l.vy;
+        ctx.fillStyle = "#fb7185";
+        ctx.fillRect(l.x - 2, l.y - 8, 4, 14);
+        if (l.y < -20) lasers.splice(i, 1);
+      }
+
+      const chronoFactor = ship.id === "stealth" ? Math.max(0.55, 0.85 - (lvs.chrono - 1) * 0.07) : 1.0;
+
+      let platSpeed = 1.9 * chronoFactor;
+      if (score >= 50) platSpeed = 3.6 * chronoFactor;
+      else if (score >= 20) platSpeed = 2.7 * chronoFactor;
+
+      for (const p of platforms) {
+        p.y += platSpeed;
+        p.x += p.vx * chronoFactor;
+        if (p.x < 55 || p.x > canvas.width - 55) p.vx *= -1;
+
+        if (p.y > canvas.height + 10) {
+          p.y = -10;
+          p.x = 60 + Math.random() * (canvas.width - 120);
+        }
+
+        if (
+          player.x + 14 > p.x - p.w / 2 &&
+          player.x - 14 < p.x + p.w / 2 &&
+          player.y + 12 >= p.y - p.h / 2 &&
+          player.y - 12 < p.y &&
+          player.vy > 0
+        ) {
+          player.y = p.y - p.h / 2 - 12;
+          player.vy = 0;
+        }
+
+        ctx.fillStyle = "#1e293b";
+        ctx.strokeStyle = p.vx !== 0 ? "#22d3ee" : "#38bdf8";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(p.x - p.w / 2, p.y - p.h / 2, p.w, p.h, 6);
+        ctx.fill();
+        ctx.stroke();
+      }
+
+      collectibleStar.y += 2.2 * chronoFactor;
+      if (ship.id === "scout") {
+        const magnetRange = 95 + (lvs.magnet - 1) * 35;
+        const dist = Math.hypot(player.x - collectibleStar.x, player.y - collectibleStar.y);
+        if (dist < magnetRange && dist > 1) {
+          collectibleStar.x += ((player.x - collectibleStar.x) / dist) * 3.8;
+          collectibleStar.y += ((player.y - collectibleStar.y) / dist) * 3.8;
+        }
+      }
+
+      if (collectibleStar.y > canvas.height + 15) {
+        collectibleStar.y = -15;
+        collectibleStar.x = 40 + Math.random() * (canvas.width - 80);
+      }
+
+      if (Math.hypot(player.x - collectibleStar.x, player.y - collectibleStar.y) < 25) {
+        let starGain = 5;
+        if (ship.id === "scout") starGain = 5 * lvs.star;
+        if (ship.id === "golden") starGain = 10 * lvs.greed;
+        score += starGain;
+        playTone(880, "sine", 0.14);
+        narrate(tr.narratorStar, false);
+        collectibleStar.y = -20;
+        collectibleStar.x = 40 + Math.random() * (canvas.width - 80);
+      }
+
+      ctx.save();
+      ctx.translate(collectibleStar.x, collectibleStar.y);
+      ctx.rotate(Date.now() * 0.003);
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath();
+      for (let i = 0; i < 10; i++) {
+        const r = i % 2 === 0 ? 12 : 5;
+        const a = (i * Math.PI) / 5;
+        if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+        else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      for (const a of asteroids) {
+        a.y += a.vy * chronoFactor;
+        a.rot += 0.03 * chronoFactor;
+        if (a.y > canvas.height + 24) {
+          a.y = -35;
+          a.x = 35 + Math.random() * (canvas.width - 70);
+        }
+
+        for (let li = lasers.length - 1; li >= 0; li--) {
+          const l = lasers[li];
+          if (Math.hypot(l.x - a.x, l.y - a.y) < a.r + 6) {
+            lasers.splice(li, 1);
+            score += 3 + (lvs.bounty - 1) * 3;
+            playTone(260, "triangle", 0.12);
+            for (let p = 0; p < 8; p++) {
+              particles.push({
+                x: a.x,
+                y: a.y,
+                vy: (Math.random() - 0.5) * 4,
+                life: 14,
+                color: "#fb7185"
+              });
+            }
+            a.y = -45;
+            a.x = 35 + Math.random() * (canvas.width - 70);
+            break;
+          }
+        }
+
+        ctx.save();
+        ctx.translate(a.x, a.y);
+        ctx.rotate(a.rot);
+        ctx.fillStyle = "#64748b";
+        ctx.strokeStyle = "#94a3b8";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, a.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#475569";
+        ctx.beginPath();
+        ctx.arc(-4, -3, 3.5, 0, Math.PI * 2);
+        ctx.arc(5, 4, 4, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+
+        if (Math.hypot(player.x - a.x, player.y - a.y) < a.r + 11) {
+          a.y = -40;
+          a.x = 35 + Math.random() * (canvas.width - 70);
+          loseLife(true);
+        }
+      }
+
+      for (let i = particles.length - 1; i >= 0; i--) {
+        const pt = particles[i];
+        pt.y += pt.vy;
+        pt.life--;
+        ctx.fillStyle = pt.color || "#38bdf8";
+        ctx.globalAlpha = Math.max(0, pt.life / 16);
+        ctx.beginPath();
+        ctx.arc(pt.x, pt.y, 3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        if (pt.life <= 0) particles.splice(i, 1);
+      }
+
+      const blinkAlpha = invulnTimer > 0 && Math.floor(invulnTimer / 5) % 2 === 0 ? 0.35 : 1;
+      drawShip(player.x, player.y, 1, ship, blinkAlpha);
+
+      if (ship.id === "golden" && goldenShieldActive) {
+        ctx.strokeStyle = "#fde047";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(player.x, player.y, 22, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+
+      if (player.y >= canvas.height - 6 || player.y <= 6) {
+        loseLife(false);
+      }
+
+      // HUD
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 16px sans-serif";
+      ctx.textAlign = "left";
+      ctx.fillText(`${tr.score}: ${score}`, 16, 28);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillText(`${tr.best}: ${state.highScore}`, 16, 48);
+      ctx.fillStyle = "#facc15";
+      ctx.fillText(`${tr.bank}: ${state.bankPoints} ${tr.pts}`, 16, 68);
+
+      ctx.fillStyle = ship.primary;
+      ctx.font = "bold 11px sans-serif";
+      ctx.fillText(shipTxt.name.toUpperCase(), 16, 86);
+
+      for (let i = 0; i < maxLives; i++) {
+        const startX = canvas.width - 28 - (maxLives - 1) * 26;
+        drawHeart(startX + i * 26, 24, i < lives);
+      }
+    }
+
+    function drawButton(x, y, w, h, label, bg, border, action) {
+      uiButtons.push({ x, y, w, h, action });
+      ctx.fillStyle = bg;
+      ctx.strokeStyle = border;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 10);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(label, x + w / 2, y + h / 2 + 5);
+    }
+
+    function drawSettings() {
+      uiButtons = [];
+      const tr = t();
+      ctx.textAlign = "center";
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 24px sans-serif";
+      ctx.fillText(tr.settingsTitle, canvas.width / 2, 54);
+
+      // 1. Language Switcher
+      ctx.fillStyle = "#38bdf8";
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillText(tr.languageLabel.toUpperCase(), canvas.width / 2, 105);
+
+      drawButton(
+        40,
+        118,
+        canvas.width - 80,
+        44,
+        `${tr.languageLabel}:  <  ${tr.langName}  >`,
+        "#0f172a",
+        "#38bdf8",
+        () => {
+          const nextIdx = (LANG_ORDER.indexOf(state.lang) + 1) % LANG_ORDER.length;
+          state.lang = LANG_ORDER[nextIdx];
+          applyDOMTranslations();
+          writeSave();
+          playTone(520, "sine", 0.08);
+          narrate(t().narratorWelcome);
+        }
+      );
+
+      // 2. Sound Effects Toggle & Volume Control
+      ctx.fillStyle = "#22d3ee";
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillText(tr.soundEffectsLabel.toUpperCase(), canvas.width / 2, 198);
+
+      drawButton(
+        40,
+        210,
+        canvas.width - 80,
+        42,
+        `${tr.soundEffectsLabel}:  ${state.soundEnabled ? tr.on : tr.off}`,
+        state.soundEnabled ? "#0f172a" : "#1e1b2e",
+        state.soundEnabled ? "#4ade80" : "#64748b",
+        () => {
+          state.soundEnabled = !state.soundEnabled;
+          writeSave();
+          if (state.soundEnabled) playTone(600, "triangle", 0.1);
+        }
+      );
+
+      const volPct = Math.round(state.soundVolume * 100);
+      drawButton(40, 262, 64, 40, "- 25%", "#1e293b", "#38bdf8", () => {
+        state.soundVolume = Math.max(0, Math.round((state.soundVolume - 0.25) * 100) / 100);
+        writeSave();
+        playTone(440, "sine", 0.08);
+      });
+      drawButton(114, 262, canvas.width - 228, 40, `${tr.soundVolumeLabel}: ${volPct}%`, "#0f172a", "#334155", () => {});
+      drawButton(canvas.width - 104, 262, 64, 40, "+ 25%", "#1e293b", "#38bdf8", () => {
+        state.soundVolume = Math.min(1, Math.round((state.soundVolume + 0.25) * 100) / 100);
+        writeSave();
+        playTone(620, "sine", 0.08);
+      });
+
+      // 3. Optional Voice Narrator
+      ctx.fillStyle = "#c084fc";
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillText(tr.narratorLabel.toUpperCase(), canvas.width / 2, 338);
+
+      drawButton(
+        40,
+        350,
+        canvas.width - 80,
+        42,
+        `${tr.narratorLabel}:  ${state.narratorEnabled ? tr.on : tr.off}`,
+        state.narratorEnabled ? "#1e1b4b" : "#0f172a",
+        state.narratorEnabled ? "#c084fc" : "#64748b",
+        () => {
+          state.narratorEnabled = !state.narratorEnabled;
+          writeSave();
+          playTone(540, "sine", 0.08);
+          if (state.narratorEnabled) narrate(t().narratorWelcome);
+          else if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+        }
+      );
+
+      drawButton(75, 402, canvas.width - 150, 36, tr.narratorTest, "#1e293b", "#9333ea", () => {
+        const wasEnabled = state.narratorEnabled;
+        state.narratorEnabled = true;
+        narrate(t().narratorWelcome);
+        state.narratorEnabled = wasEnabled;
+      });
+
+      // Save & Return Button
+      drawButton(50, 470, canvas.width - 100, 50, tr.backBtn, "#15803d", "#4ade80", () => {
+        writeSave();
+        gameState = "MENU";
+        playTone(480, "triangle", 0.1);
+      });
+    }
+
+    function drawMenu() {
+      uiButtons = [];
+      const ship = getCurrentShip();
+      const lvs = getCurrentLevels();
+      const tr = t();
+      const shipTxt = getShipText(ship);
+
+      ctx.textAlign = "center";
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 24px sans-serif";
+      ctx.fillText(tr.title, canvas.width / 2, 42);
+
+      ctx.fillStyle = "#facc15";
+      ctx.font = "bold 15px sans-serif";
+      ctx.fillText(`${tr.banked}: ${state.bankPoints}   |   ${tr.best}: ${state.highScore}`, canvas.width / 2, 70);
+
+      drawShip(canvas.width / 2, 134, 2.1, ship);
+
+      ctx.fillStyle = ship.primary;
+      ctx.font = "bold 17px sans-serif";
+      ctx.fillText(shipTxt.name, canvas.width / 2, 188);
+
+      ctx.fillStyle = "#e2e8f0";
+      ctx.font = "bold 12px sans-serif";
+      ctx.fillText(shipTxt.powerTitle, canvas.width / 2, 208);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "11px sans-serif";
+      ctx.fillText(shipTxt.powerDesc, canvas.width / 2, 224);
+
+      drawButton(38, 120, 54, 36, "<", "#1e293b", ship.primary, () => {
+        state.shipIndex = (state.shipIndex - 1 + ships.length) % ships.length;
+        writeSave();
+        playTone(440, "sine", 0.08);
+        narrate(getShipText(getCurrentShip()).name);
+      });
+      drawButton(canvas.width - 92, 120, 54, 36, ">", "#1e293b", ship.primary, () => {
+        state.shipIndex = (state.shipIndex + 1) % ships.length;
+        writeSave();
+        playTone(440, "sine", 0.08);
+        narrate(getShipText(getCurrentShip()).name);
+      });
+
+      ctx.fillStyle = "#22d3ee";
+      ctx.font = "bold 13px sans-serif";
+      ctx.fillText(`${shipTxt.name.toUpperCase()} — ${tr.upgradesHeader}`, canvas.width / 2, 256);
+
+      for (let i = 0; i < ship.upgrades.length; i++) {
+        const upg = ship.upgrades[i];
+        const upgLabel = shipTxt["u" + (i + 1)];
+        const lv = lvs[upg.key] || 1;
+        const cost = getUpgradeCost(ship, i);
+        const canAfford = state.bankPoints >= cost;
+        const upgBg = canAfford ? "#0f172a" : "#090d16";
+        const upgBorder = canAfford ? ship.primary : "#334155";
+        const yPos = 270 + i * 48;
+
+        drawButton(
+          32,
+          yPos,
+          canvas.width - 64,
+          40,
+          `[${i + 1}] ${upgLabel} (Lv ${lv}) — ${cost} ${tr.pts}`,
+          upgBg,
+          upgBorder,
+          () => buyUpgrade(i)
+        );
+      }
+
+      drawButton(56, 442, canvas.width - 112, 52, tr.launch, "#15803d", "#4ade80", () => startNewRun());
+
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "11px sans-serif";
+      ctx.fillText(tr.footer, canvas.width / 2, 524);
+    }
+
+    function drawGameOver() {
+      uiButtons = [];
+      const tr = t();
+      ctx.textAlign = "center";
+
+      ctx.fillStyle = "#f43f5e";
+      ctx.font = "bold 32px sans-serif";
+      ctx.fillText(tr.gameOver, canvas.width / 2, 155);
+
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 18px sans-serif";
+      ctx.fillText(`${tr.runScore}: ${score}   |   ${tr.highScore}: ${state.highScore}`, canvas.width / 2, 210);
+
+      ctx.fillStyle = "#facc15";
+      ctx.font = "bold 17px sans-serif";
+      ctx.fillText(`${tr.savedBalance}: ${state.bankPoints} ${tr.pts}`, canvas.width / 2, 245);
+
+      drawButton(55, 300, canvas.width - 110, 48, tr.playAgain, "#15803d", "#4ade80", () => startNewRun());
+      drawButton(55, 365, canvas.width - 110, 48, tr.backToMenu, "#0369a1", "#38bdf8", () => {
+        gameState = "MENU";
+      });
+    }
+
+    function loop() {
+      drawBackground();
+      if (gameState === "MENU") drawMenu();
+      else if (gameState === "SETTINGS") drawSettings();
+      else if (gameState === "PLAY") updateAndDrawPlay();
+      else if (gameState === "GAMEOVER") drawGameOver();
+      requestAnimationFrame(loop);
+    }
+
+    loop();
+  </script>
+</body>
+</html>
